@@ -1,10 +1,14 @@
 import type {
   Booking,
+  CashierShift,
   Court,
   CourtScreenConfig,
   Player,
+  PosItem,
   PriceQuote,
+  PricingRule,
   PublicTenantCard,
+  StaffMember,
   SubscriptionPlan,
   Tenant,
   TenantAd,
@@ -61,8 +65,16 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  getPublicConfig: () =>
+    apiFetch<{
+      googleClientId: string;
+      pgMode: 'xendit_live' | 'demo_instant';
+      storageMode: 'neon_postgres' | 'memory_fallback';
+    }>('/api/config/public'),
+
   googleLogin: (payload: {
-    email: string;
+    idToken?: string;
+    email?: string;
     name?: string;
     phoneWa?: string;
     roleOverride?: UserRole;
@@ -253,14 +265,8 @@ export const api = {
       screens: CourtScreenConfig[];
       paymentSettings: TenantPaymentSettings;
       payouts: TenantPayout[];
-      staff: Array<{
-        id: string;
-        name: string;
-        email: string;
-        role: string;
-        shift: string;
-        active: boolean;
-      }>;
+      staff: StaffMember[];
+      shifts: CashierShift[];
       auditLogs: Array<{
         id: string;
         actorName: string;
@@ -413,6 +419,7 @@ export const api = {
     payload: {
       manualEnabled?: boolean;
       staticQrisEnabled?: boolean;
+      staticQrisUrl?: string;
       bankName?: string;
       accountNumber?: string;
       accountHolder?: string;
@@ -422,6 +429,109 @@ export const api = {
     apiFetch<{ paymentSettings: TenantPaymentSettings }>(
       `/api/tenants/${tenantId}/payment-settings`,
       { method: 'PATCH', body: JSON.stringify(payload) }
+    ),
+
+  updateTenantProfile: (
+    tenantId: string,
+    payload: {
+      name?: string;
+      city?: string;
+      address?: string;
+      whatsappNumber?: string;
+      openHour?: number;
+      closeHour?: number;
+      latitude?: number;
+      longitude?: number;
+    }
+  ) =>
+    apiFetch<{ tenant: Tenant }>(`/api/tenants/${tenantId}/profile`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  addPricingRule: (
+    tenantId: string,
+    payload: {
+      floorType: 'vinyl' | 'wood' | 'cement';
+      dayType: 'weekday' | 'weekend';
+      startHour: number;
+      endHour: number;
+      customerType: 'umum' | 'member';
+      hourlyRate: number;
+    }
+  ) =>
+    apiFetch<{ pricingRule: PricingRule }>(`/api/tenants/${tenantId}/pricing-rules`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deletePricingRule: (tenantId: string, ruleId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/tenants/${tenantId}/pricing-rules/${ruleId}`, {
+      method: 'DELETE',
+    }),
+
+  addPosItem: (
+    tenantId: string,
+    payload: {
+      name: string;
+      category: 'shuttlecock' | 'minuman' | 'sewa' | 'servis';
+      unit: string;
+      price: number;
+      stock: number;
+    }
+  ) =>
+    apiFetch<{ item: PosItem }>(`/api/tenants/${tenantId}/pos-items`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updatePosItem: (
+    tenantId: string,
+    itemId: string,
+    payload: { price?: number; addStock?: number; stock?: number }
+  ) =>
+    apiFetch<{ item: PosItem }>(`/api/tenants/${tenantId}/pos-items/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  addStaffMember: (
+    tenantId: string,
+    payload: { name: string; email: string; role: 'owner' | 'cashier'; shift: string }
+  ) =>
+    apiFetch<{ staff: StaffMember }>(`/api/tenants/${tenantId}/staff`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  removeStaffMember: (tenantId: string, staffId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/tenants/${tenantId}/staff/${staffId}`, {
+      method: 'DELETE',
+    }),
+
+  closeCashierShift: (
+    tenantId: string,
+    payload: { date: string; cashierName: string; shiftLabel: string; notes: string }
+  ) =>
+    apiFetch<{ shift: CashierShift }>(`/api/tenants/${tenantId}/shifts/close`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  rescheduleBooking: (
+    tenantId: string,
+    bookingId: string,
+    payload: { date: string; courtId: string; startHour: number }
+  ) =>
+    apiFetch<{ booking: Booking }>(
+      `/api/tenants/${tenantId}/bookings/${bookingId}/reschedule`,
+      { method: 'PATCH', body: JSON.stringify(payload) }
+    ),
+
+  cancelBooking: (tenantId: string, bookingId: string, reason: string) =>
+    apiFetch<{ booking: Booking }>(
+      `/api/tenants/${tenantId}/bookings/${bookingId}/cancel`,
+      { method: 'POST', body: JSON.stringify({ reason }) }
     ),
 
   requestPayout: (tenantId: string, amount: number) =>

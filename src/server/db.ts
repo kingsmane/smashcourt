@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import type {
   AuditLog,
   Booking,
+  CashierShift,
   Court,
   CourtScreenConfig,
   FloorType,
@@ -44,6 +45,7 @@ export interface AppDataState {
   payments: PaymentRecord[];
   payouts: TenantPayout[];
   staff: StaffMember[];
+  shifts: CashierShift[];
   auditLogs: AuditLog[];
 }
 
@@ -905,6 +907,23 @@ export function createSeedState(): AppDataState {
     },
   ];
 
+  const shifts: CashierShift[] = [
+    {
+      id: 'sh-1',
+      tenantId: 't-senayan',
+      cashierName: 'Rina Kusuma',
+      shiftLabel: 'Shift Malam (15:00–23:00)',
+      date: '2026-12-04',
+      cashTotal: 420000,
+      transferTotal: 380000,
+      qrisTotal: 750000,
+      totalRevenue: 1550000,
+      bookingCount: 11,
+      notes: 'Kas fisik cocok, 2 slop shuttlecock terjual di kantin.',
+      closedAt: '2026-12-04T16:10:00Z',
+    },
+  ];
+
   return {
     plans,
     tenants,
@@ -922,6 +941,7 @@ export function createSeedState(): AppDataState {
     payments,
     payouts,
     staff,
+    shifts,
     auditLogs,
   };
 }
@@ -1058,7 +1078,12 @@ class NeonDatabaseEngine {
       );
 
       if (existing.rows.length > 0 && existing.rows[0].state_json) {
-        this.state = existing.rows[0].state_json as AppDataState;
+        const loaded = existing.rows[0].state_json as AppDataState;
+        this.state = {
+          ...createSeedState(),
+          ...loaded,
+          shifts: Array.isArray(loaded.shifts) ? loaded.shifts : [],
+        };
       } else {
         this.state = createSeedState();
         await this.persistToNeon();

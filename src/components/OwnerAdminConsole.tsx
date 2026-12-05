@@ -20,7 +20,13 @@ interface OwnerAdminConsoleProps {
   onOpenCourtScreen: (slug: string, courtCode: string, token: string) => void;
 }
 
-type ConsoleTab = 'courts' | 'payments' | 'ads' | 'crm_vouchers' | 'super_admin';
+type ConsoleTab =
+  | 'courts'
+  | 'operations'
+  | 'payments'
+  | 'ads'
+  | 'crm_vouchers'
+  | 'super_admin';
 
 export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
   selectedTenantId,
@@ -68,6 +74,42 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     maxUsagePerPlayer: 2,
   });
 
+  // Priority 1 Forms: Profile/GPS, Dynamic Pricing, POS Kantin, Staff
+  const [profileForm, setProfileForm] = useState({
+    name: '',
+    city: '',
+    address: '',
+    whatsappNumber: '',
+    openHour: 7,
+    closeHour: 23,
+    latitude: -6.21,
+    longitude: 106.82,
+  });
+
+  const [pricingForm, setPricingForm] = useState({
+    floorType: 'vinyl' as 'vinyl' | 'wood' | 'cement',
+    dayType: 'weekday' as 'weekday' | 'weekend',
+    startHour: 17,
+    endHour: 23,
+    customerType: 'umum' as 'umum' | 'member',
+    hourlyRate: 95000,
+  });
+
+  const [posForm, setPosForm] = useState({
+    name: '',
+    category: 'shuttlecock' as 'shuttlecock' | 'minuman' | 'sewa' | 'servis',
+    unit: 'slop',
+    price: 115000,
+    stock: 20,
+  });
+
+  const [staffForm, setStaffForm] = useState({
+    name: '',
+    email: '',
+    role: 'cashier' as 'owner' | 'cashier',
+    shift: 'Shift Sore (15:00–23:00)',
+  });
+
   const flash = (msg: string) => {
     setMessage(msg);
     setTimeout(() => setMessage(null), 4000);
@@ -92,6 +134,16 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     if (wsRes.paymentSettings.bankAccounts[0]) {
       setBankForm(wsRes.paymentSettings.bankAccounts[0]);
     }
+    setProfileForm({
+      name: wsRes.tenant.name,
+      city: wsRes.tenant.city,
+      address: wsRes.tenant.address,
+      whatsappNumber: wsRes.tenant.whatsappNumber,
+      openHour: wsRes.tenant.openHour,
+      closeHour: wsRes.tenant.closeHour,
+      latitude: wsRes.tenant.latitude,
+      longitude: wsRes.tenant.longitude,
+    });
   };
 
   useEffect(() => {
@@ -209,6 +261,144 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     );
   };
 
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workspace) return;
+    try {
+      await api.updateTenantProfile(workspace.tenant.id, {
+        ...profileForm,
+        openHour: Number(profileForm.openHour),
+        closeHour: Number(profileForm.closeHour),
+        latitude: Number(profileForm.latitude),
+        longitude: Number(profileForm.longitude),
+      });
+      await loadAll();
+      flash('Profil GOR & koordinat GPS berhasil diperbarui.');
+    } catch (err) {
+      flash((err as Error).message);
+    }
+  };
+
+  const handleDetectGorGps = () => {
+    if (!navigator.geolocation) {
+      flash('Browser tidak mendukung GPS.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setProfileForm((prev) => ({
+          ...prev,
+          latitude: Number(pos.coords.latitude.toFixed(6)),
+          longitude: Number(pos.coords.longitude.toFixed(6)),
+        }));
+        flash('Koordinat GPS diambil dari browser. Klik Simpan Profil untuk menerapkan.');
+      },
+      () => flash('Izin GPS ditolak. Masukkan latitude/longitude secara manual.')
+    );
+  };
+
+  const handleAddPricingRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workspace) return;
+    try {
+      await api.addPricingRule(workspace.tenant.id, {
+        ...pricingForm,
+        startHour: Number(pricingForm.startHour),
+        endHour: Number(pricingForm.endHour),
+        hourlyRate: Number(pricingForm.hourlyRate),
+      });
+      await loadAll();
+      flash('Aturan tarif dinamis baru ditambahkan.');
+    } catch (err) {
+      flash((err as Error).message);
+    }
+  };
+
+  const handleDeletePricingRule = async (ruleId: string) => {
+    if (!workspace) return;
+    await api.deletePricingRule(workspace.tenant.id, ruleId);
+    await loadAll();
+    flash('Aturan tarif dihapus.');
+  };
+
+  const handleAddPosItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workspace) return;
+    try {
+      await api.addPosItem(workspace.tenant.id, {
+        ...posForm,
+        price: Number(posForm.price),
+        stock: Number(posForm.stock),
+      });
+      setPosForm((prev) => ({ ...prev, name: '' }));
+      await loadAll();
+      flash('Produk kantin baru ditambahkan ke master POS.');
+    } catch (err) {
+      flash((err as Error).message);
+    }
+  };
+
+  const handleRestockPosItem = async (itemId: string, addStock: number) => {
+    if (!workspace) return;
+    await api.updatePosItem(workspace.tenant.id, itemId, { addStock });
+    await loadAll();
+    flash(`Stok kantin ditambah +${addStock}.`);
+  };
+
+  const handleAddStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workspace) return;
+    setLimitAlert(null);
+    try {
+      await api.addStaffMember(workspace.tenant.id, staffForm);
+      setStaffForm((prev) => ({ ...prev, name: '', email: '' }));
+      await loadAll();
+      flash('Akun staf/kasir berhasil ditambahkan.');
+    } catch (err) {
+      const eObj = err as Error & { upgradeRequired?: boolean };
+      if (eObj.upgradeRequired) {
+        setLimitAlert(eObj.message);
+      } else {
+        flash(eObj.message);
+      }
+    }
+  };
+
+  const handleRemoveStaff = async (staffId: string) => {
+    if (!workspace) return;
+    await api.removeStaffMember(workspace.tenant.id, staffId);
+    await loadAll();
+    flash('Akun staf dinonaktifkan.');
+  };
+
+  const handleStaticQrisUpload = (file: File | null) => {
+    if (!file || !workspace) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      flash('Gunakan file gambar PNG, JPG, atau WEBP untuk QRIS Statis.');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      flash('Ukuran gambar QRIS Statis maksimal 1.5 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      try {
+        await api.updatePaymentSettings(workspace.tenant.id, {
+          staticQrisEnabled: true,
+          staticQrisUrl: dataUrl,
+        });
+        await loadAll();
+        flash('Gambar QRIS Statis GOR berhasil disimpan.');
+      } catch (err) {
+        flash((err as Error).message);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   if (!workspace || !superOverview) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
@@ -224,6 +414,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     badge?: string;
   }> = [
     { id: 'courts', label: 'Lapangan & Paket', icon: Building2 },
+    { id: 'operations', label: 'Tarif, Kantin & Staf', icon: Users },
     { id: 'payments', label: 'Pembayaran & Payout', icon: CreditCard },
     { id: 'ads', label: 'Iklan Mitra & TV', icon: MonitorPlay },
     { id: 'crm_vouchers', label: 'Voucher, CRM & Log', icon: Tag },
@@ -548,6 +739,450 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         </div>
       )}
 
+      {/* TAB 1B: PROFIL GPS, MATRIKS HARGA DINAMIS, MASTER POS KANTIN, STAF & SHIFT */}
+      {tab === 'operations' && (
+        <div className="mt-6 space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Profil & Koordinat GPS GOR */}
+            <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-[#212120]">
+                  Profil &amp; Koordinat GPS GOR
+                </h2>
+                <button
+                  type="button"
+                  onClick={handleDetectGorGps}
+                  className="border border-[#212120]/25 bg-[#EFF0EC] px-2.5 py-1 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]"
+                >
+                  Ambil GPS
+                </button>
+              </div>
+              <form onSubmit={handleSaveProfile} className="mt-4 space-y-3 text-sm">
+                <input
+                  type="text"
+                  required
+                  value={profileForm.name}
+                  onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                  placeholder="Nama GOR"
+                  className="w-full border border-[#212120]/25 px-3 py-2"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={profileForm.city}
+                    onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })}
+                    placeholder="Kota"
+                    className="w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                  <input
+                    type="tel"
+                    value={profileForm.whatsappNumber}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, whatsappNumber: e.target.value })
+                    }
+                    placeholder="WA Admin"
+                    className="w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={profileForm.address}
+                  onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                  placeholder="Alamat Lengkap"
+                  className="w-full border border-[#212120]/25 px-3 py-2"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-semibold text-[#4F4F4E]">Jam Buka</label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={12}
+                      value={profileForm.openHour}
+                      onChange={(e) =>
+                        setProfileForm({ ...profileForm, openHour: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full border border-[#212120]/25 px-3 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[#4F4F4E]">Jam Tutup</label>
+                    <input
+                      type="number"
+                      min={18}
+                      max={24}
+                      value={profileForm.closeHour}
+                      onChange={(e) =>
+                        setProfileForm({ ...profileForm, closeHour: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full border border-[#212120]/25 px-3 py-1.5"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-semibold text-[#4F4F4E]">Latitude</label>
+                    <input
+                      type="number"
+                      step="0.000001"
+                      value={profileForm.latitude}
+                      onChange={(e) =>
+                        setProfileForm({ ...profileForm, latitude: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full border border-[#212120]/25 px-3 py-1.5 font-sans tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[#4F4F4E]">Longitude</label>
+                    <input
+                      type="number"
+                      step="0.000001"
+                      value={profileForm.longitude}
+                      onChange={(e) =>
+                        setProfileForm({ ...profileForm, longitude: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full border border-[#212120]/25 px-3 py-1.5 font-sans tabular-nums"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
+                >
+                  Simpan Profil &amp; GPS
+                </button>
+              </form>
+            </div>
+
+            {/* Matriks Harga Dinamis (PRD §3.4) */}
+            <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-7">
+              <h2 className="text-base font-bold text-[#212120]">
+                Matriks Harga Dinamis ({workspace.pricingRules.length} aturan)
+              </h2>
+              <p className="mt-1 text-xs text-[#4F4F4E]">
+                Otomatis menghitung lintas jam (mis. 16:00–18:00 saat Prime Time mulai 17:00).
+              </p>
+
+              <div className="mt-3 max-h-56 overflow-y-auto border border-[#212120]/15">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#EFF0EC] font-bold text-[#212120]">
+                    <tr>
+                      <th className="px-3 py-2">Lantai</th>
+                      <th className="px-3 py-2">Hari</th>
+                      <th className="px-3 py-2">Jam</th>
+                      <th className="px-3 py-2">Tipe</th>
+                      <th className="px-3 py-2">Tarif/Jam</th>
+                      <th className="px-3 py-2 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#212120]/10">
+                    {workspace.pricingRules.map((r) => (
+                      <tr key={r.id}>
+                        <td className="px-3 py-2 font-semibold">{floorTypeLabel(r.floorType)}</td>
+                        <td className="px-3 py-2 capitalize">{r.dayType}</td>
+                        <td className="px-3 py-2 tabular-nums">
+                          {String(r.startHour).padStart(2, '0')}:00–
+                          {String(r.endHour).padStart(2, '0')}:00
+                        </td>
+                        <td className="px-3 py-2 capitalize">{r.customerType}</td>
+                        <td className="px-3 py-2 font-bold tabular-nums">
+                          {formatRp(r.hourlyRate)}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePricingRule(r.id)}
+                            className="font-semibold text-red-700 hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <form onSubmit={handleAddPricingRule} className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-6">
+                <select
+                  value={pricingForm.floorType}
+                  onChange={(e) =>
+                    setPricingForm({
+                      ...pricingForm,
+                      floorType: e.target.value as 'vinyl' | 'wood' | 'cement',
+                    })
+                  }
+                  className="border border-[#212120]/25 px-2 py-2 text-xs"
+                >
+                  <option value="vinyl">Vinyl</option>
+                  <option value="wood">Kayu</option>
+                  <option value="cement">Semen</option>
+                </select>
+                <select
+                  value={pricingForm.dayType}
+                  onChange={(e) =>
+                    setPricingForm({
+                      ...pricingForm,
+                      dayType: e.target.value as 'weekday' | 'weekend',
+                    })
+                  }
+                  className="border border-[#212120]/25 px-2 py-2 text-xs"
+                >
+                  <option value="weekday">Weekday</option>
+                  <option value="weekend">Weekend</option>
+                </select>
+                <input
+                  type="number"
+                  min={5}
+                  max={22}
+                  value={pricingForm.startHour}
+                  onChange={(e) =>
+                    setPricingForm({ ...pricingForm, startHour: Number(e.target.value) })
+                  }
+                  className="border border-[#212120]/25 px-2 py-2 text-xs"
+                  placeholder="Mulai"
+                />
+                <input
+                  type="number"
+                  min={6}
+                  max={24}
+                  value={pricingForm.endHour}
+                  onChange={(e) =>
+                    setPricingForm({ ...pricingForm, endHour: Number(e.target.value) })
+                  }
+                  className="border border-[#212120]/25 px-2 py-2 text-xs"
+                  placeholder="Selesai"
+                />
+                <select
+                  value={pricingForm.customerType}
+                  onChange={(e) =>
+                    setPricingForm({
+                      ...pricingForm,
+                      customerType: e.target.value as 'umum' | 'member',
+                    })
+                  }
+                  className="border border-[#212120]/25 px-2 py-2 text-xs"
+                >
+                  <option value="umum">Umum</option>
+                  <option value="member">Member</option>
+                </select>
+                <input
+                  type="number"
+                  step={5000}
+                  value={pricingForm.hourlyRate}
+                  onChange={(e) =>
+                    setPricingForm({ ...pricingForm, hourlyRate: Number(e.target.value) })
+                  }
+                  className="border border-[#212120]/25 px-2 py-2 text-xs"
+                  placeholder="Tarif/jam"
+                />
+                <button
+                  type="submit"
+                  className="col-span-2 bg-[#212120] py-2 text-xs font-bold text-[#E0FF4F] sm:col-span-6"
+                >
+                  + Tambah Aturan Tarif Dinamis
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Master Produk & Stok Kantin (POS) */}
+            <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-6">
+              <h2 className="text-base font-bold text-[#212120]">
+                Master Produk &amp; Stok Kantin (POS)
+              </h2>
+              <div className="mt-3 max-h-60 space-y-2 overflow-y-auto">
+                {workspace.posItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between border border-[#212120]/15 px-3.5 py-2.5 text-sm"
+                  >
+                    <div>
+                      <div className="font-bold text-[#212120]">{item.name}</div>
+                      <div className="text-xs text-[#4F4F4E]">
+                        {formatRp(item.price)} / {item.unit} · Stok:{' '}
+                        <strong className="text-[#212120]">{item.stock}</strong>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRestockPosItem(item.id, 10)}
+                      className="border border-[#212120]/25 bg-[#EFF0EC] px-2.5 py-1 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]"
+                    >
+                      +10 Stok
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <form onSubmit={handleAddPosItem} className="mt-4 grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Nama produk (mis. Grip Yonex)"
+                  value={posForm.name}
+                  onChange={(e) => setPosForm({ ...posForm, name: e.target.value })}
+                  className="col-span-2 border border-[#212120]/25 px-3 py-2 text-sm"
+                />
+                <select
+                  value={posForm.category}
+                  onChange={(e) =>
+                    setPosForm({
+                      ...posForm,
+                      category: e.target.value as 'shuttlecock' | 'minuman' | 'sewa' | 'servis',
+                    })
+                  }
+                  className="border border-[#212120]/25 px-3 py-2 text-sm"
+                >
+                  <option value="shuttlecock">Shuttlecock</option>
+                  <option value="minuman">Minuman</option>
+                  <option value="sewa">Sewa Raket</option>
+                  <option value="servis">Jasa Senar/Grip</option>
+                </select>
+                <input
+                  type="text"
+                  placeholder="Satuan (pcs/slop)"
+                  value={posForm.unit}
+                  onChange={(e) => setPosForm({ ...posForm, unit: e.target.value })}
+                  className="border border-[#212120]/25 px-3 py-2 text-sm"
+                />
+                <input
+                  type="number"
+                  step={1000}
+                  placeholder="Harga"
+                  value={posForm.price}
+                  onChange={(e) => setPosForm({ ...posForm, price: Number(e.target.value) })}
+                  className="border border-[#212120]/25 px-3 py-2 text-sm"
+                />
+                <input
+                  type="number"
+                  placeholder="Stok Awal"
+                  value={posForm.stock}
+                  onChange={(e) => setPosForm({ ...posForm, stock: Number(e.target.value) })}
+                  className="border border-[#212120]/25 px-3 py-2 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="col-span-2 bg-[#212120] py-2 text-xs font-bold text-[#E0FF4F]"
+                >
+                  + Tambah Produk Kantin
+                </button>
+              </form>
+            </div>
+
+            {/* Manajemen Staf/Kasir (Hard Limit) & Riwayat Shift */}
+            <div className="space-y-6 lg:col-span-6">
+              <div className="border border-[#212120]/15 bg-white p-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-[#212120]">
+                    Manajemen Staf &amp; Kasir
+                  </h2>
+                  <span className="text-xs font-bold text-[#4F4F4E]">
+                    {workspace.staff.filter((s) => s.active).length} /{' '}
+                    {workspace.plan.maxStaff ?? '∞'} akun
+                  </span>
+                </div>
+                <div className="mt-3 space-y-2">
+                  {workspace.staff
+                    .filter((s) => s.active)
+                    .map((s) => (
+                      <div
+                        key={s.id}
+                        className="flex items-center justify-between border border-[#212120]/15 px-3.5 py-2.5 text-sm"
+                      >
+                        <div>
+                          <div className="font-bold text-[#212120]">
+                            {s.name}{' '}
+                            <span className="ml-1 bg-[#EFF0EC] px-2 py-0.5 text-xs uppercase text-[#4F4F4E]">
+                              {s.role}
+                            </span>
+                          </div>
+                          <div className="text-xs text-[#4F4F4E]">
+                            {s.email} · {s.shift}
+                          </div>
+                        </div>
+                        {s.role !== 'owner' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveStaff(s.id)}
+                            className="text-xs font-semibold text-red-700 hover:underline"
+                          >
+                            Nonaktifkan
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                </div>
+                <form onSubmit={handleAddStaff} className="mt-4 grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nama Kasir"
+                    value={staffForm.name}
+                    onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })}
+                    className="border border-[#212120]/25 px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="email"
+                    required
+                    placeholder="Email Gmail Kasir"
+                    value={staffForm.email}
+                    onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
+                    className="border border-[#212120]/25 px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Jadwal Shift"
+                    value={staffForm.shift}
+                    onChange={(e) => setStaffForm({ ...staffForm, shift: e.target.value })}
+                    className="col-span-2 border border-[#212120]/25 px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="col-span-2 bg-[#212120] py-2 text-xs font-bold text-[#E0FF4F]"
+                  >
+                    + Tambah Akun Kasir (Cek Hard Limit)
+                  </button>
+                </form>
+              </div>
+
+              {/* Riwayat Tutup Shift Kasir */}
+              <div className="border border-[#212120]/15 bg-white p-5">
+                <h2 className="text-base font-bold text-[#212120]">
+                  Riwayat Tutup Shift Kasir
+                </h2>
+                <div className="mt-3 space-y-2">
+                  {(workspace.shifts || []).length === 0 ? (
+                    <p className="text-xs text-[#4F4F4E]">Belum ada rekap tutup shift.</p>
+                  ) : (
+                    workspace.shifts.map((sh) => (
+                      <div
+                        key={sh.id}
+                        className="border border-[#212120]/15 bg-[#FAFAFA] p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between font-bold text-[#212120]">
+                          <span>
+                            {sh.shiftLabel} · {sh.cashierName}
+                          </span>
+                          <span className="tabular-nums text-[#00434A]">
+                            {formatRp(sh.totalRevenue)}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[#4F4F4E]">
+                          {sh.date} · Tunai {formatRp(sh.cashTotal)} · Transfer{' '}
+                          {formatRp(sh.transferTotal)} · QRIS {formatRp(sh.qrisTotal)}
+                        </div>
+                        {sh.notes && <div className="mt-1 italic text-[#4F4F4E]">“{sh.notes}”</div>}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAB 2: HYBRID PAYMENTS & PAYOUTS */}
       {tab === 'payments' && (
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -602,6 +1237,34 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 Simpan Rekening GOR
               </button>
             </form>
+
+            {/* Upload Gambar QRIS Statis Milik GOR (PRD §5 Mode A) */}
+            <div className="mt-5 border-t border-[#212120]/15 pt-4">
+              <div className="text-xs font-bold text-[#212120]">
+                Gambar QRIS Statis GOR (Opsional)
+              </div>
+              <p className="mt-1 text-xs text-[#4F4F4E]">
+                Unggah gambar QRIS Statis milik GOR agar pemain dapat langsung memindai saat checkout Mode A.
+              </p>
+              <label className="mt-2.5 inline-flex cursor-pointer items-center gap-2 border border-[#212120]/25 bg-[#EFF0EC] px-3.5 py-2 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]">
+                Unggah Gambar QRIS Statis
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => handleStaticQrisUpload(e.target.files?.[0] || null)}
+                />
+              </label>
+              {workspace.paymentSettings.staticQrisUrl && (
+                <div className="mt-3">
+                  <img
+                    src={workspace.paymentSettings.staticQrisUrl}
+                    alt="QRIS Statis GOR"
+                    className="max-h-40 border border-[#212120]/20 bg-white p-2 object-contain"
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Mode B: Dynamic QRIS Sub-Account & Payouts */}

@@ -94,6 +94,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
         accountHolder: string;
       }>;
       staticQrisEnabled: boolean;
+      staticQrisUrl?: string | null;
       pgEnabled: boolean;
       convenienceFee: number;
     } | null;
@@ -578,6 +579,15 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                           {bank.bankName} {bank.accountNumber} a.n. {bank.accountHolder}
                         </div>
                       ))}
+                      {paymentSettings.staticQrisUrl && (
+                        <div className="pt-2">
+                          <img
+                            src={paymentSettings.staticQrisUrl}
+                            alt="QRIS Statis GOR"
+                            className="max-h-44 border border-[#212120]/20 bg-white p-2 object-contain"
+                          />
+                        </div>
+                      )}
                       <p className="pt-1 text-[#4F4F4E]">
                         Unggah bukti bayar melalui tab <strong>Portal Pemain</strong> atau kirim ke WhatsApp GOR.
                       </p>

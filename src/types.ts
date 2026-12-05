@@ -40,6 +40,7 @@ export interface TenantPaymentSettings {
   manualEnabled: boolean;
   bankAccounts: BankAccount[];
   staticQrisEnabled: boolean;
+  staticQrisUrl?: string | null;
   pgEnabled: boolean;
   pgSubaccountId: string | null;
   kycStatus: 'not_submitted' | 'pending' | 'verified';
@@ -245,6 +246,21 @@ export interface StaffMember {
   role: 'owner' | 'cashier';
   shift: string;
   active: boolean;
+}
+
+export interface CashierShift {
+  id: string;
+  tenantId: string;
+  cashierName: string;
+  shiftLabel: string;
+  date: string;
+  cashTotal: number;
+  transferTotal: number;
+  qrisTotal: number;
+  totalRevenue: number;
+  bookingCount: number;
+  notes: string;
+  closedAt: string;
 }
 
 export interface AuditLog {

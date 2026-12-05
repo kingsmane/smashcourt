@@ -82,6 +82,23 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
   const [newMabarPhone, setNewMabarPhone] = useState('');
   const [posUpgradePrompt, setPosUpgradePrompt] = useState<string | null>(null);
 
+  // Tutup Shift Kasir Modal State (PRD §2)
+  const [shiftModalOpen, setShiftModalOpen] = useState(false);
+  const [shiftForm, setShiftForm] = useState({
+    cashierName: 'Rina Kusuma',
+    shiftLabel: 'Shift Sore / Malam (15:00–23:00)',
+    notes: '',
+  });
+  const [shiftBusy, setShiftBusy] = useState(false);
+
+  // Reschedule Insidental State (PRD §3.3)
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [rescheduleForm, setRescheduleForm] = useState({
+    date: todayIso(),
+    courtId: '',
+    startHour: 19,
+  });
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
@@ -244,6 +261,57 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
     await loadWorkspace();
   };
 
+  const handleCloseShift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workspace) return;
+    setShiftBusy(true);
+    try {
+      await api.closeCashierShift(workspace.tenant.id, {
+        date,
+        cashierName: shiftForm.cashierName,
+        shiftLabel: shiftForm.shiftLabel,
+        notes: shiftForm.notes,
+      });
+      setShiftModalOpen(false);
+      setShiftForm((prev) => ({ ...prev, notes: '' }));
+      await loadWorkspace();
+      showToast('Tutup shift kasir berhasil dicatat ke Audit Log.');
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setShiftBusy(false);
+    }
+  };
+
+  const handleReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workspace || !activeBooking) return;
+    try {
+      await api.rescheduleBooking(workspace.tenant.id, activeBooking.id, {
+        date: rescheduleForm.date,
+        courtId: rescheduleForm.courtId || activeBooking.courtId,
+        startHour: Number(rescheduleForm.startHour),
+      });
+      setRescheduleOpen(false);
+      await loadWorkspace();
+      showToast('Jadwal berhasil dipindahkan (reschedule insidental).');
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  };
+
+  const handleCancelBooking = async (reason: string) => {
+    if (!workspace || !activeBooking) return;
+    try {
+      await api.cancelBooking(workspace.tenant.id, activeBooking.id, reason);
+      setActiveBookingId(null);
+      await loadWorkspace();
+      showToast('Pesanan dibatalkan & slot kembali tersedia.');
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  };
+
   if (loading && !workspace) {
     return (
       <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6">
@@ -327,6 +395,14 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 className="bg-transparent text-sm font-semibold text-white focus:outline-none"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShiftModalOpen(true)}
+              className="bg-[#E0FF4F] px-4 py-2.5 text-sm font-bold text-[#212120] transition-colors hover:bg-[#BCD73C]"
+            >
+              Tutup Shift
+            </button>
           </div>
         </div>
       </div>
@@ -612,16 +688,117 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         className="mt-2 max-h-32 rounded-none border border-amber-200 object-contain"
                       />
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleSettlePayment('approve_manual')}
-                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-none bg-[#212120] px-3 py-2 text-xs font-bold text-[#E0FF4F]"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      Approve & Aktifkan Jadwal
-                    </button>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSettlePayment('approve_manual')}
+                        className="flex items-center justify-center gap-1.5 rounded-none bg-[#212120] px-3 py-2 text-xs font-bold text-[#E0FF4F]"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCancelBooking('Bukti transfer ditolak kasir')}
+                        className="border border-red-400 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                      >
+                        Tolak Transfer
+                      </button>
+                    </div>
                   </div>
                 )}
+
+                {/* Reschedule Insidental & Cancel Guard (PRD §2 & §3.3) */}
+                <div className="border-b border-[#212120]/15 pb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRescheduleForm({
+                          date: activeBooking.date,
+                          courtId: activeBooking.courtId,
+                          startHour: activeBooking.startHour,
+                        });
+                        setRescheduleOpen((v) => !v);
+                      }}
+                      className="border border-[#212120]/25 bg-[#EFF0EC] px-3 py-1.5 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]"
+                    >
+                      {rescheduleOpen ? 'Tutup Reschedule' : 'Reschedule Jadwal'}
+                    </button>
+
+                    {activeBooking.status === 'paid' ? (
+                      <span className="text-xs font-medium text-[#4F4F4E]">
+                        Transaksi Lunas dikunci (kasir tidak dapat menghapus)
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelBooking('Dibatalkan oleh kasir')}
+                        className="border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                      >
+                        Batalkan Slot
+                      </button>
+                    )}
+                  </div>
+
+                  {rescheduleOpen && (
+                    <form
+                      onSubmit={handleReschedule}
+                      className="mt-3 space-y-2 border border-[#212120]/20 bg-[#FAFAFA] p-3 text-xs"
+                    >
+                      <div className="font-bold text-[#212120]">
+                        Pindah Tanggal / Lapangan (Insidental)
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <input
+                          type="date"
+                          value={rescheduleForm.date}
+                          onChange={(e) =>
+                            setRescheduleForm({ ...rescheduleForm, date: e.target.value })
+                          }
+                          className="border border-[#212120]/25 bg-white px-2 py-1.5"
+                        />
+                        <select
+                          value={rescheduleForm.courtId}
+                          onChange={(e) =>
+                            setRescheduleForm({ ...rescheduleForm, courtId: e.target.value })
+                          }
+                          className="border border-[#212120]/25 bg-white px-2 py-1.5"
+                        >
+                          {workspace.courts
+                            .filter((c) => c.status === 'active')
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                        </select>
+                        <select
+                          value={rescheduleForm.startHour}
+                          onChange={(e) =>
+                            setRescheduleForm({
+                              ...rescheduleForm,
+                              startHour: Number(e.target.value),
+                            })
+                          }
+                          className="border border-[#212120]/25 bg-white px-2 py-1.5"
+                        >
+                          {hours.map((h) => (
+                            <option key={h} value={h}>
+                              {String(h).padStart(2, '0')}:00
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full bg-[#212120] py-1.5 font-bold text-[#E0FF4F]"
+                      >
+                        Simpan Reschedule
+                      </button>
+                    </form>
+                  )}
+                </div>
 
                 {/* Mabar Participant Tracker */}
                 {activeBooking.bookingType === 'mabar' && (
@@ -1119,6 +1296,106 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Tutup Shift Kasir Modal (PRD §2) */}
+      {shiftModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#212120]/70 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg border-2 border-[#212120] bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#212120] px-6 py-4 text-white">
+              <div>
+                <h3 className="font-display text-base font-extrabold uppercase text-[#E0FF4F]">
+                  Tutup Shift Kasir ({date})
+                </h3>
+                <p className="text-xs text-[#C5C5C4]">{workspace.tenant.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShiftModalOpen(false)}
+                className="p-1 text-[#C5C5C4] hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6">
+              <div className="grid grid-cols-3 gap-3 border border-[#212120]/15 bg-[#EFF0EC] p-4 text-center">
+                <div>
+                  <div className="text-xs text-[#4F4F4E]">Omzet Terbayar</div>
+                  <div className="mt-1 text-base font-extrabold tabular-nums text-[#212120]">
+                    {formatRp(workspace.metrics.todayRevenue)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-[#4F4F4E]">Total Jadwal</div>
+                  <div className="mt-1 text-base font-extrabold tabular-nums text-[#212120]">
+                    {workspace.metrics.todayBookingCount}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-[#4F4F4E]">Pending</div>
+                  <div className="mt-1 text-base font-extrabold tabular-nums text-amber-700">
+                    {workspace.metrics.waitingCount}
+                  </div>
+                </div>
+              </div>
+
+              <form onSubmit={handleCloseShift} className="mt-4 space-y-3">
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Nama Kasir Bertugas</label>
+                  <input
+                    type="text"
+                    required
+                    value={shiftForm.cashierName}
+                    onChange={(e) => setShiftForm({ ...shiftForm, cashierName: e.target.value })}
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Label Shift</label>
+                  <input
+                    type="text"
+                    required
+                    value={shiftForm.shiftLabel}
+                    onChange={(e) => setShiftForm({ ...shiftForm, shiftLabel: e.target.value })}
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">
+                    Catatan Serah Terima / Selisih Kas
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={shiftForm.notes}
+                    onChange={(e) => setShiftForm({ ...shiftForm, notes: e.target.value })}
+                    placeholder="Contoh: Kas fisik sesuai, stok shuttlecock aman..."
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShiftModalOpen(false)}
+                    className="border border-[#212120]/25 px-4 py-2 text-xs font-bold text-[#212120]"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={shiftBusy}
+                    className="bg-[#212120] px-5 py-2 text-xs font-bold text-[#E0FF4F] disabled:opacity-50"
+                  >
+                    {shiftBusy ? 'Menyimpan...' : 'Konfirmasi Tutup Shift'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}

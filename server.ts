@@ -104,6 +104,7 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
 const REQUIRE_STRICT_RBAC = process.env.REQUIRE_STRICT_RBAC === 'true';
 const PG_WEBHOOK_SECRET = process.env.PG_WEBHOOK_SECRET || 'dev-pg-webhook-secret';
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const XENDIT_SECRET_KEY = process.env.XENDIT_SECRET_KEY || '';
 
 function requireRoles(roles: UserRole[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
@@ -255,6 +256,25 @@ async function startServer() {
   // =========================================================================
   // 1. AUTHENTICATION (Google OAuth / Gmail + Role Access)
   // =========================================================================
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      storageMode: dbEngine.storageMode,
+      googleOAuthLive: Boolean(GOOGLE_CLIENT_ID),
+      pgLive: Boolean(XENDIT_SECRET_KEY),
+      strictRbac: REQUIRE_STRICT_RBAC,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/config/public', (_req: Request, res: Response) => {
+    res.json({
+      googleClientId: GOOGLE_CLIENT_ID,
+      pgMode: XENDIT_SECRET_KEY ? 'xendit_live' : 'demo_instant',
+      storageMode: dbEngine.storageMode,
+    });
+  });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
     const state = dbEngine.getState();
@@ -577,6 +597,7 @@ async function startServer() {
             manualEnabled: paymentSettings.manualEnabled,
             bankAccounts: paymentSettings.bankAccounts,
             staticQrisEnabled: paymentSettings.staticQrisEnabled,
+            staticQrisUrl: paymentSettings.staticQrisUrl ?? null,
             pgEnabled: paymentSettings.pgEnabled,
             convenienceFee: paymentSettings.convenienceFee,
           }
@@ -855,6 +876,46 @@ async function startServer() {
     const totalAmount = Math.max(0, baseAmount - totalDiscount) + convenienceFee;
 
     const bookingId = generateId('bk');
+    let livePgQris: { qrString: string; referenceId: string } | null = null;
+
+    // PRD §5 Mode B: Live Xendit XenPlatform Sub-Account QRIS Dinamis (when XENDIT_SECRET_KEY is configured)
+    if (isPgQris && ps && XENDIT_SECRET_KEY) {
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Basic ${Buffer.from(`${XENDIT_SECRET_KEY}:`).toString('base64')}`,
+          'api-version': '2022-07-31',
+        };
+        if (ps.pgSubaccountId) {
+          headers['for-user-id'] = ps.pgSubaccountId;
+        }
+        const xRes = await fetch('https://api.xendit.co/qr_codes', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            reference_id: bookingId,
+            type: 'DYNAMIC',
+            currency: 'IDR',
+            amount: totalAmount,
+            expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
+          }),
+        });
+        if (xRes.ok) {
+          const xData = (await xRes.json()) as { qr_string?: string; reference_id?: string };
+          if (xData.qr_string) {
+            livePgQris = {
+              qrString: xData.qr_string,
+              referenceId: xData.reference_id || bookingId,
+            };
+          }
+        }
+      } catch (err) {
+        console.error('[Xendit QRIS Create Error]', err instanceof Error ? err.message : err);
+      }
+    }
+
+    const autoSettleDemoQris = isPgQris && !livePgQris;
+
     const booking: Booking = {
       id: bookingId,
       tenantId: tenant.id,
@@ -874,11 +935,11 @@ async function startServer() {
       posAmount: 0,
       convenienceFee,
       totalAmount,
-      paidAmount: isPgQris ? totalAmount : 0,
-      status: isPgQris ? 'paid' : 'waiting_confirmation',
+      paidAmount: autoSettleDemoQris ? totalAmount : 0,
+      status: autoSettleDemoQris ? 'paid' : 'waiting_confirmation',
       paymentMethod: method,
       proofUrl: null,
-      holdExpiresAt: isPgQris
+      holdExpiresAt: autoSettleDemoQris
         ? null
         : new Date(Date.now() + 20 * 60_000).toISOString(),
       mabarQuota: null,
@@ -900,7 +961,7 @@ async function startServer() {
       });
     }
 
-    if (isPgQris && ps) {
+    if (autoSettleDemoQris && ps) {
       const netAmount = Math.max(0, baseAmount - totalDiscount);
       ps.pgBalance += netAmount;
       state.payments.unshift({
@@ -926,7 +987,7 @@ async function startServer() {
     }
 
     await dbEngine.commit();
-    res.status(201).json({ booking });
+    res.status(201).json({ booking, pgQris: livePgQris });
   });
 
   // Join Open Play Mabar Session
@@ -1147,6 +1208,8 @@ async function startServer() {
       (b) => b.status === 'waiting_confirmation'
     );
 
+    const shifts = (state.shifts || []).filter((s) => s.tenantId === tenant.id);
+
     res.json({
       tenant,
       plan,
@@ -1162,6 +1225,7 @@ async function startServer() {
       paymentSettings,
       payouts,
       staff,
+      shifts,
       auditLogs,
       loyalCustomers,
       metrics: {
@@ -1804,11 +1868,25 @@ async function startServer() {
       res.status(404).json({ error: 'Pengaturan pembayaran tidak ditemukan.' });
       return;
     }
-    const { manualEnabled, staticQrisEnabled, bankName, accountNumber, accountHolder, submitKyc } =
-      req.body ?? {};
+    const {
+      manualEnabled,
+      staticQrisEnabled,
+      staticQrisUrl,
+      bankName,
+      accountNumber,
+      accountHolder,
+      submitKyc,
+    } = req.body ?? {};
 
     if (typeof manualEnabled === 'boolean') ps.manualEnabled = manualEnabled;
     if (typeof staticQrisEnabled === 'boolean') ps.staticQrisEnabled = staticQrisEnabled;
+    if (typeof staticQrisUrl === 'string') {
+      if (staticQrisUrl && !isSafeImageUrl(staticQrisUrl)) {
+        res.status(400).json({ error: 'Format gambar QRIS Statis tidak valid.' });
+        return;
+      }
+      ps.staticQrisUrl = staticQrisUrl || null;
+    }
     if (bankName && accountNumber && accountHolder) {
       ps.bankAccounts = [
         {
@@ -1876,6 +1954,322 @@ async function startServer() {
     );
     await dbEngine.commit();
     res.status(201).json({ payout, remainingBalance: ps.pgBalance });
+  });
+
+  // =========================================================================
+  // 5B. PRIORITY 1 PRD COMPLETIONS: PROFILE/GPS, PRICING, POS, STAFF, SHIFTS, RESCHEDULE, CANCEL
+  // =========================================================================
+
+  // Update GOR Profile & GPS Coordinates (PRD §2 & §3.1)
+  app.patch('/api/tenants/:tenantId/profile', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'GOR tidak ditemukan.' });
+      return;
+    }
+    const { name, city, address, whatsappNumber, openHour, closeHour, latitude, longitude } =
+      req.body ?? {};
+    if (typeof name === 'string' && name.trim().length >= 3) tenant.name = name.trim().slice(0, 80);
+    if (typeof city === 'string' && city.trim()) tenant.city = city.trim().slice(0, 50);
+    if (typeof address === 'string' && address.trim()) tenant.address = address.trim().slice(0, 140);
+    if (typeof whatsappNumber === 'string' && whatsappNumber.trim()) {
+      tenant.whatsappNumber = normalizePhone(whatsappNumber);
+    }
+    if (typeof openHour === 'number' && openHour >= 5 && openHour <= 12) tenant.openHour = openHour;
+    if (typeof closeHour === 'number' && closeHour >= 18 && closeHour <= 24) {
+      tenant.closeHour = closeHour;
+    }
+    if (typeof latitude === 'number' && Number.isFinite(latitude)) tenant.latitude = latitude;
+    if (typeof longitude === 'number' && Number.isFinite(longitude)) tenant.longitude = longitude;
+
+    addAudit(
+      tenant.id,
+      'Owner GOR',
+      'owner',
+      'UPDATE_PROFILE',
+      `Profil & koordinat GPS GOR (${tenant.latitude.toFixed(4)}, ${tenant.longitude.toFixed(4)}) diperbarui`
+    );
+    await dbEngine.commit();
+    res.json({ tenant });
+  });
+
+  // Add Dynamic Pricing Rule (PRD §3.4)
+  app.post('/api/tenants/:tenantId/pricing-rules', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'GOR tidak ditemukan.' });
+      return;
+    }
+    const { floorType, dayType, startHour, endHour, customerType, hourlyRate } = req.body ?? {};
+    const rate = Number(hourlyRate);
+    const sHour = Number(startHour);
+    const eHour = Number(endHour);
+    if (!Number.isFinite(rate) || rate < 10000 || sHour >= eHour) {
+      res.status(400).json({ error: 'Rentang jam atau tarif per jam tidak valid (min Rp10.000).' });
+      return;
+    }
+    const rule = {
+      id: generateId('pr'),
+      tenantId: tenant.id,
+      floorType: (floorType === 'wood' || floorType === 'cement' ? floorType : 'vinyl') as FloorType,
+      dayType: (dayType === 'weekend' ? 'weekend' : 'weekday') as 'weekday' | 'weekend',
+      startHour: Math.max(5, Math.min(23, sHour)),
+      endHour: Math.max(6, Math.min(24, eHour)),
+      customerType: (customerType === 'member' ? 'member' : 'umum') as 'umum' | 'member',
+      hourlyRate: Math.round(rate),
+    };
+    state.pricingRules.push(rule);
+    addAudit(
+      tenant.id,
+      'Owner GOR',
+      'owner',
+      'ADD_PRICING_RULE',
+      `Tarif ${rule.floorType} (${rule.dayType} ${rule.startHour}:00–${rule.endHour}:00, ${rule.customerType}) Rp${rule.hourlyRate.toLocaleString('id-ID')}/jam`
+    );
+    await dbEngine.commit();
+    res.status(201).json({ pricingRule: rule });
+  });
+
+  app.delete('/api/tenants/:tenantId/pricing-rules/:ruleId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const idx = state.pricingRules.findIndex(
+      (r) => r.id === req.params.ruleId && r.tenantId === req.params.tenantId
+    );
+    if (idx < 0) {
+      res.status(404).json({ error: 'Aturan tarif tidak ditemukan.' });
+      return;
+    }
+    state.pricingRules.splice(idx, 1);
+    await dbEngine.commit();
+    res.json({ ok: true });
+  });
+
+  // POS Kantin Product Master & Stock Restock (PRD §3.5)
+  app.post('/api/tenants/:tenantId/pos-items', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'GOR tidak ditemukan.' });
+      return;
+    }
+    const { name, category, unit, price, stock } = req.body ?? {};
+    const cleanName = String(name || '').trim().slice(0, 60);
+    const numPrice = Number(price);
+    if (cleanName.length < 2 || !Number.isFinite(numPrice) || numPrice < 1000) {
+      res.status(400).json({ error: 'Nama produk & harga valid wajib diisi.' });
+      return;
+    }
+    const validCat =
+      category === 'minuman' || category === 'sewa' || category === 'servis'
+        ? category
+        : 'shuttlecock';
+    const item = {
+      id: generateId('pos'),
+      tenantId: tenant.id,
+      name: cleanName,
+      category: validCat as 'shuttlecock' | 'minuman' | 'sewa' | 'servis',
+      unit: String(unit || 'pcs').trim().slice(0, 16),
+      price: Math.round(numPrice),
+      stock: Math.max(0, Math.round(Number(stock) || 0)),
+    };
+    state.posItems.push(item);
+    addAudit(tenant.id, 'Owner GOR', 'owner', 'ADD_POS_ITEM', `Tambah produk kantin ${item.name} (Rp${item.price.toLocaleString('id-ID')})`);
+    await dbEngine.commit();
+    res.status(201).json({ item });
+  });
+
+  app.patch('/api/tenants/:tenantId/pos-items/:itemId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const item = state.posItems.find(
+      (i) => i.id === req.params.itemId && i.tenantId === req.params.tenantId
+    );
+    if (!item) {
+      res.status(404).json({ error: 'Produk kantin tidak ditemukan.' });
+      return;
+    }
+    const { price, addStock, stock } = req.body ?? {};
+    if (typeof price === 'number' && price >= 1000) item.price = Math.round(price);
+    if (typeof addStock === 'number') item.stock = Math.max(0, item.stock + Math.round(addStock));
+    if (typeof stock === 'number' && stock >= 0) item.stock = Math.round(stock);
+    await dbEngine.commit();
+    res.json({ item });
+  });
+
+  // Staff / Cashier Management with SaaS Hard Limit (PRD §2 & §6)
+  app.post('/api/tenants/:tenantId/staff', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'GOR tidak ditemukan.' });
+      return;
+    }
+    const plan = state.plans.find((p) => p.id === tenant.subscriptionPlanId)!;
+    const activeStaffCount = state.staff.filter((s) => s.tenantId === tenant.id && s.active).length;
+    if (plan.maxStaff !== null && activeStaffCount >= plan.maxStaff) {
+      res.status(402).json({
+        error: `Kuota staf paket ${plan.name} penuh (${activeStaffCount}/${plan.maxStaff} akun). Upgrade paket untuk menambah kasir/staf.`,
+        upgradeRequired: true,
+      });
+      return;
+    }
+    const { name, email, role, shift } = req.body ?? {};
+    const cleanName = String(name || '').trim().slice(0, 60);
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (cleanName.length < 2 || !cleanEmail.includes('@')) {
+      res.status(400).json({ error: 'Nama dan email staf valid wajib diisi.' });
+      return;
+    }
+    const member = {
+      id: generateId('stf'),
+      tenantId: tenant.id,
+      name: cleanName,
+      email: cleanEmail,
+      role: (role === 'owner' ? 'owner' : 'cashier') as 'owner' | 'cashier',
+      shift: String(shift || 'Shift Pagi (07:00–15:00)').trim().slice(0, 50),
+      active: true,
+    };
+    state.staff.push(member);
+    addAudit(tenant.id, 'Owner GOR', 'owner', 'ADD_STAFF', `Tambah akun ${member.role} ${member.name} (${member.email})`);
+    await dbEngine.commit();
+    res.status(201).json({ staff: member });
+  });
+
+  app.delete('/api/tenants/:tenantId/staff/:staffId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const member = state.staff.find(
+      (s) => s.id === req.params.staffId && s.tenantId === req.params.tenantId
+    );
+    if (!member) {
+      res.status(404).json({ error: 'Akun staf tidak ditemukan.' });
+      return;
+    }
+    member.active = false;
+    addAudit(member.tenantId, 'Owner GOR', 'owner', 'DEACTIVATE_STAFF', `Nonaktifkan akun staf ${member.name}`);
+    await dbEngine.commit();
+    res.json({ ok: true });
+  });
+
+  // Tutup Shift Kasir (PRD §2)
+  app.post('/api/tenants/:tenantId/shifts/close', requireTenantRole(['cashier', 'owner', 'super_admin'], 'cashier'), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'GOR tidak ditemukan.' });
+      return;
+    }
+    const { date, cashierName, shiftLabel, notes } = req.body ?? {};
+    const targetDate = String(date || getTodayIsoDate());
+    const dayBookings = state.bookings.filter(
+      (b) => b.tenantId === tenant.id && b.date === targetDate && b.status !== 'cancelled'
+    );
+    let cashTotal = 0;
+    let transferTotal = 0;
+    let qrisTotal = 0;
+    for (const b of dayBookings) {
+      if (b.paidAmount <= 0) continue;
+      if (b.paymentMethod === 'cash') cashTotal += b.paidAmount;
+      else if (b.paymentMethod === 'manual_transfer') transferTotal += b.paidAmount;
+      else qrisTotal += b.paidAmount;
+    }
+    const shiftRecord = {
+      id: generateId('sh'),
+      tenantId: tenant.id,
+      cashierName: String(cashierName || 'Kasir Bertugas').trim().slice(0, 60),
+      shiftLabel: String(shiftLabel || 'Shift Operasional').trim().slice(0, 60),
+      date: targetDate,
+      cashTotal,
+      transferTotal,
+      qrisTotal,
+      totalRevenue: cashTotal + transferTotal + qrisTotal,
+      bookingCount: dayBookings.length,
+      notes: String(notes || '').trim().slice(0, 200),
+      closedAt: new Date().toISOString(),
+    };
+    state.shifts = state.shifts || [];
+    state.shifts.unshift(shiftRecord);
+    addAudit(
+      tenant.id,
+      shiftRecord.cashierName,
+      'cashier',
+      'CLOSE_SHIFT',
+      `Tutup ${shiftRecord.shiftLabel} (${targetDate}): Total Rp${shiftRecord.totalRevenue.toLocaleString('id-ID')} (Tunai Rp${cashTotal.toLocaleString('id-ID')}, Transfer Rp${transferTotal.toLocaleString('id-ID')}, QRIS Rp${qrisTotal.toLocaleString('id-ID')})`
+    );
+    await dbEngine.commit();
+    res.status(201).json({ shift: shiftRecord });
+  });
+
+  // Incidental Reschedule for Member Rutin / Regular Booking (PRD §3.3)
+  app.patch('/api/tenants/:tenantId/bookings/:bookingId/reschedule', requireTenantRole(['cashier', 'owner', 'super_admin'], 'cashier'), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const booking = state.bookings.find(
+      (b) => b.id === req.params.bookingId && b.tenantId === req.params.tenantId
+    );
+    if (!booking) {
+      res.status(404).json({ error: 'Jadwal booking tidak ditemukan.' });
+      return;
+    }
+    const { date, courtId, startHour } = req.body ?? {};
+    const nextDate = String(date || booking.date);
+    const nextCourtId = String(courtId || booking.courtId);
+    const duration = booking.endHour - booking.startHour;
+    const nextStart = Number(startHour);
+    const nextEnd = nextStart + duration;
+    if (!Number.isFinite(nextStart) || nextStart < 6 || nextEnd > 24) {
+      res.status(400).json({ error: 'Jam reschedule tidak valid.' });
+      return;
+    }
+    if (hasSlotConflict(state.bookings, nextCourtId, nextDate, nextStart, nextEnd, booking.id)) {
+      res.status(409).json({ error: 'Slot tujuan sudah terisi. Pilih lapangan atau jam lain.' });
+      return;
+    }
+    const prevSummary = `${booking.date} ${booking.startHour}:00–${booking.endHour}:00`;
+    booking.date = nextDate;
+    booking.courtId = nextCourtId;
+    booking.startHour = nextStart;
+    booking.endHour = nextEnd;
+
+    addAudit(
+      booking.tenantId,
+      'Kasir GOR',
+      'cashier',
+      'RESCHEDULE_BOOKING',
+      `Reschedule ${booking.customerName} dari ${prevSummary} ke ${nextDate} ${nextStart}:00–${nextEnd}:00`
+    );
+    await dbEngine.commit();
+    res.json({ booking });
+  });
+
+  // Cancel / Reject Pending Booking (PRD §2: Cashier strictly CANNOT cancel paid bookings!)
+  app.post('/api/tenants/:tenantId/bookings/:bookingId/cancel', requireTenantRole(['cashier', 'owner', 'super_admin'], 'cashier'), async (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const booking = state.bookings.find(
+      (b) => b.id === req.params.bookingId && b.tenantId === req.params.tenantId
+    );
+    if (!booking) {
+      res.status(404).json({ error: 'Booking tidak ditemukan.' });
+      return;
+    }
+    const actorRole = req.session?.role ?? (String(req.headers['x-staff-role'] || 'cashier') as UserRole);
+    if (booking.status === 'paid' && actorRole === 'cashier') {
+      res.status(403).json({
+        error: 'PRD Security Rule: Kasir dilarang menghapus atau membatalkan transaksi yang sudah Lunas.',
+      });
+      return;
+    }
+    const reason = String(req.body?.reason || 'Ditolak / dibatalkan oleh kasir').trim().slice(0, 120);
+    booking.status = 'cancelled';
+    booking.holdExpiresAt = null;
+    addAudit(
+      booking.tenantId,
+      actorRole === 'owner' ? 'Owner GOR' : 'Kasir GOR',
+      actorRole,
+      'CANCEL_BOOKING',
+      `Batalkan booking ${booking.customerName} (${booking.date} ${booking.startHour}:00–${booking.endHour}:00): ${reason}`
+    );
+    await dbEngine.commit();
+    res.json({ booking });
   });
 
   // Self-Service Register New GOR Tenant

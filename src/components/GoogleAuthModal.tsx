@@ -1,7 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, ArrowRight, ShieldCheck } from 'lucide-react';
 import { api, setAuthToken } from '../lib/api';
 import type { Player, UserRole } from '../types';
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (opts: {
+            client_id: string;
+            callback: (res: { credential?: string }) => void;
+          }) => void;
+          renderButton: (
+            el: HTMLElement,
+            opts: Record<string, string | number>
+          ) => void;
+        };
+      };
+    };
+  }
+}
 
 interface GoogleAuthModalProps {
   open: boolean;
@@ -71,11 +90,12 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
   const [customWa, setCustomWa] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!open) return null;
+  const [googleClientId, setGoogleClientId] = useState<string>('');
+  const gsiBtnRef = useRef<HTMLDivElement | null>(null);
 
   const handleLogin = async (payload: {
-    email: string;
+    idToken?: string;
+    email?: string;
     name?: string;
     phoneWa?: string;
     roleOverride?: UserRole;
@@ -93,6 +113,61 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    api
+      .getPublicConfig()
+      .then((cfg) => {
+        if (!active || !cfg.googleClientId) return;
+        setGoogleClientId(cfg.googleClientId);
+
+        const renderGsi = () => {
+          if (!active || !gsiBtnRef.current || !window.google?.accounts?.id) return;
+          gsiBtnRef.current.innerHTML = '';
+          window.google.accounts.id.initialize({
+            client_id: cfg.googleClientId,
+            callback: (response) => {
+              if (response.credential) {
+                handleLogin({ idToken: response.credential });
+              }
+            },
+          });
+          window.google.accounts.id.renderButton(gsiBtnRef.current, {
+            theme: 'filled_black',
+            size: 'large',
+            shape: 'rectangular',
+            width: 360,
+            text: 'continue_with',
+          });
+        };
+
+        if (window.google?.accounts?.id) {
+          renderGsi();
+        } else {
+          const existing = document.querySelector<HTMLScriptElement>(
+            'script[src="https://accounts.google.com/gsi/client"]'
+          );
+          if (existing) {
+            existing.addEventListener('load', renderGsi, { once: true });
+          } else {
+            const script = document.createElement('script');
+            script.src = 'https://accounts.google.com/gsi/client';
+            script.async = true;
+            script.defer = true;
+            script.onload = renderGsi;
+            document.head.appendChild(script);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  if (!open) return null;
 
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,6 +213,16 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Official Google Identity Services Button (Live when GOOGLE_CLIENT_ID is set) */}
+        {googleClientId && (
+          <div className="mt-4 flex flex-col items-center border-b border-[#212120]/15 pb-4">
+            <div ref={gsiBtnRef} />
+            <p className="mt-2 text-xs text-[#4F4F4E]">
+              Verifikasi langsung melalui Google OAuth 2.0 (Live)
+            </p>
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 rounded-none border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
