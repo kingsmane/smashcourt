@@ -1,0 +1,6 @@
+{
+  "name": "SmashCourt — Badminton GOR Management SaaS",
+  "description": "Platform SaaS multi-tenant operasional GOR Bulu Tangkis dengan jadwal 1-layar, POS kantin open bill, pembayaran Hybrid, akun pemain Google, dan layar TV lapangan bertimer iklan mitra.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

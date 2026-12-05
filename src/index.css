@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-court-dark: #0B1915;
+  --color-court-elevated: #132822;
+  --color-sport-volt: #C5F82A;
+  --color-emerald-brand: #10B981;
+  --color-surface-canvas: #F4F7F5;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom slim horizontal scrollbar for 1-screen matrix */
+.matrix-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.matrix-scroll::-webkit-scrollbar-track {
+  background: #e2e8f0;
+  border-radius: 4px;
+}
+.matrix-scroll::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 4px;
+}
+.matrix-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}

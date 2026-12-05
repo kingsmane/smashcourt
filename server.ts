@@ -1,0 +1,2068 @@
+import crypto from 'crypto';
+import 'dotenv/config';
+import express, { NextFunction, Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createServer as createViteServer } from 'vite';
+import {
+  calculateDistanceKm,
+  calculateDynamicPricing,
+  dbEngine,
+  generateId,
+  getTodayIsoDate,
+  isWeekendDate,
+} from './src/server/db.ts';
+import type {
+  Booking,
+  BookingStatus,
+  BookingType,
+  FloorType,
+  PaymentMethod,
+  Player,
+  PublicTenantCard,
+  UserRole,
+} from './src/types.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = 3000;
+const SESSION_SECRET =
+  process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+interface SessionPayload {
+  userId: string;
+  email: string;
+  role: UserRole;
+  tenantId: string | null;
+  exp: number;
+}
+
+interface AuthedRequest extends Request {
+  session?: SessionPayload;
+}
+
+function signToken(payload: Omit<SessionPayload, 'exp'>): string {
+  const full: SessionPayload = {
+    ...payload,
+    exp: Date.now() + 24 * 60 * 60 * 1000,
+  };
+  const encoded = Buffer.from(JSON.stringify(full)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyToken(token: string): SessionPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expected = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8')
+    ) as SessionPayload;
+    if (!parsed.exp || parsed.exp < Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const payload = verifyToken(header.slice(7).trim());
+    if (payload) req.session = payload;
+  }
+  next();
+}
+
+function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Silakan masuk dengan akun Google terlebih dahulu.' });
+    return;
+  }
+  const payload = verifyToken(header.slice(7).trim());
+  if (!payload) {
+    res.status(401).json({ error: 'Sesi telah berakhir. Silakan masuk kembali.' });
+    return;
+  }
+  req.session = payload;
+  next();
+}
+
+function requireRoles(roles: UserRole[]) {
+  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+    if (!req.session || !roles.includes(req.session.role)) {
+      res.status(403).json({ error: 'Akses ditolak untuk peran Anda.' });
+      return;
+    }
+    next();
+  };
+}
+
+function isSafeImageUrl(url: string): boolean {
+  if (!url) return true;
+  if (url.startsWith('/src/assets/images/')) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) {
+    return url.length <= 2_500_000;
+  }
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizePhone(phone: string): string {
+  return phone.replace(/[^\d+]/g, '').slice(0, 18);
+}
+
+function hasSlotConflict(
+  bookings: Booking[],
+  courtId: string,
+  date: string,
+  startHour: number,
+  endHour: number,
+  ignoreBookingId?: string
+): boolean {
+  const nowMs = Date.now();
+  return bookings.some((b) => {
+    if (b.id === ignoreBookingId) return false;
+    if (b.courtId !== courtId || b.date !== date) return false;
+    if (b.status === 'cancelled') return false;
+    if (
+      b.status === 'pending_payment' &&
+      b.holdExpiresAt &&
+      new Date(b.holdExpiresAt).getTime() < nowMs
+    ) {
+      return false;
+    }
+    return startHour < b.endHour && endHour > b.startHour;
+  });
+}
+
+function addAudit(
+  tenantId: string,
+  actorName: string,
+  actorRole: UserRole,
+  action: string,
+  detail: string
+) {
+  const state = dbEngine.getState();
+  state.auditLogs.unshift({
+    id: generateId('al'),
+    tenantId,
+    actorName,
+    actorRole,
+    action,
+    detail,
+    createdAt: new Date().toISOString(),
+  });
+  if (state.auditLogs.length > 120) {
+    state.auditLogs.length = 120;
+  }
+}
+
+async function startServer() {
+  await dbEngine.ensureReady();
+
+  const app = express();
+  app.use(express.json({ limit: '4mb' }));
+
+  // Ensure DB ready before any API route
+  app.use('/api', async (_req, _res, next) => {
+    await dbEngine.ensureReady();
+    next();
+  });
+
+  // =========================================================================
+  // 1. AUTHENTICATION (Google OAuth / Gmail + Role Access)
+  // =========================================================================
+
+  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const user = state.players.find((p) => p.id === req.session!.userId);
+    if (!user) {
+      res.status(404).json({ error: 'Akun tidak ditemukan.' });
+      return;
+    }
+    res.json({ user });
+  });
+
+  app.post('/api/auth/google', async (req: Request, res: Response) => {
+    const { email, name, phoneWa, roleOverride, tenantId } = req.body ?? {};
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      res.status(400).json({ error: 'Alamat email Google (Gmail) tidak valid.' });
+      return;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName =
+      typeof name === 'string' && name.trim().length > 0
+        ? name.trim().slice(0, 80)
+        : cleanEmail.split('@')[0];
+    const cleanPhone = typeof phoneWa === 'string' ? normalizePhone(phoneWa) : '';
+
+    const state = dbEngine.getState();
+    let user = state.players.find((p) => p.email.toLowerCase() === cleanEmail);
+
+    if (!user) {
+      const allowedRole: UserRole =
+        roleOverride === 'owner' ||
+        roleOverride === 'cashier' ||
+        roleOverride === 'super_admin'
+          ? roleOverride
+          : 'player';
+
+      user = {
+        id: generateId('p'),
+        googleId: `google-${crypto.randomUUID().slice(0, 12)}`,
+        email: cleanEmail,
+        name: cleanName,
+        phoneWa: cleanPhone,
+        avatarUrl: '',
+        role: allowedRole,
+        tenantId:
+          allowedRole === 'owner' || allowedRole === 'cashier'
+            ? typeof tenantId === 'string'
+              ? tenantId
+              : 't-senayan'
+            : null,
+        createdAt: new Date().toISOString(),
+      };
+      state.players.push(user);
+    } else if (cleanPhone && !user.phoneWa) {
+      user.phoneWa = cleanPhone;
+    }
+
+    // PRD 3.6: Auto-link historical walk-in bookings matching registered WhatsApp
+    if (user.phoneWa) {
+      const normalized = normalizePhone(user.phoneWa);
+      for (const b of state.bookings) {
+        if (!b.playerId && normalizePhone(b.customerPhone) === normalized) {
+          b.playerId = user.id;
+        }
+      }
+    }
+
+    await dbEngine.commit();
+    const token = signToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId,
+    });
+    res.json({ token, user });
+  });
+
+  app.patch('/api/auth/profile', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const user = state.players.find((p) => p.id === req.session!.userId);
+    if (!user) {
+      res.status(404).json({ error: 'Akun tidak ditemukan.' });
+      return;
+    }
+    const { name, phoneWa } = req.body ?? {};
+    if (typeof name === 'string' && name.trim().length > 0) {
+      user.name = name.trim().slice(0, 80);
+    }
+    if (typeof phoneWa === 'string') {
+      const normalized = normalizePhone(phoneWa);
+      if (normalized.length < 9) {
+        res.status(400).json({ error: 'Nomor WhatsApp minimal 9 digit.' });
+        return;
+      }
+      user.phoneWa = normalized;
+      // Auto-link any walk-in bookings with same WhatsApp number
+      for (const b of state.bookings) {
+        if (!b.playerId && normalizePhone(b.customerPhone) === normalized) {
+          b.playerId = user.id;
+        }
+      }
+    }
+    await dbEngine.commit();
+    res.json({ user });
+  });
+
+  // =========================================================================
+  // 2. PUBLIC LANDING PAGE (Geolocation, Live Status, Zero-Friction Public Link)
+  // =========================================================================
+
+  app.get('/api/public/plans', (_req: Request, res: Response) => {
+    res.json({ plans: dbEngine.getState().plans });
+  });
+
+  app.get('/api/public/tenants', (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const lat = req.query.lat ? Number(req.query.lat) : null;
+    const lng = req.query.lng ? Number(req.query.lng) : null;
+    const city = typeof req.query.city === 'string' ? req.query.city.trim().toLowerCase() : '';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const floor = typeof req.query.floor === 'string' ? req.query.floor : 'all';
+    const availableOnly = req.query.availableOnly === 'true';
+    const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : 'nearest';
+
+    const today = getTodayIsoDate();
+    const currentHour = Math.min(Math.max(new Date().getHours(), 8), 21);
+
+    let cards: PublicTenantCard[] = state.tenants
+      .filter((t) => t.isActive)
+      .map((tenant) => {
+        const tenantCourts = state.courts.filter(
+          (c) => c.tenantId === tenant.id && c.status === 'active'
+        );
+        const tenantRules = state.pricingRules.filter((r) => r.tenantId === tenant.id);
+        const lowestHourlyRate =
+          tenantRules.length > 0
+            ? Math.min(...tenantRules.map((r) => r.hourlyRate))
+            : 50000;
+        const floorTypes = Array.from(
+          new Set(tenantCourts.map((c) => c.floorType))
+        ) as FloorType[];
+
+        const availableNowCount = tenantCourts.filter(
+          (c) =>
+            !hasSlotConflict(
+              state.bookings,
+              c.id,
+              today,
+              currentHour,
+              currentHour + 1
+            )
+        ).length;
+
+        let nextAvailableHour: number | null = null;
+        if (availableNowCount === 0) {
+          for (let h = currentHour + 1; h < tenant.closeHour; h++) {
+            const anyFree = tenantCourts.some(
+              (c) => !hasSlotConflict(state.bookings, c.id, today, h, h + 1)
+            );
+            if (anyFree) {
+              nextAvailableHour = h;
+              break;
+            }
+          }
+        }
+
+        const distanceKm =
+          lat !== null && lng !== null && !Number.isNaN(lat) && !Number.isNaN(lng)
+            ? calculateDistanceKm(lat, lng, tenant.latitude, tenant.longitude)
+            : null;
+
+        const plan = state.plans.find((p) => p.id === tenant.subscriptionPlanId);
+
+        return {
+          tenant,
+          planName: plan?.name ?? 'Starter',
+          totalCourts: tenantCourts.length,
+          availableNowCount,
+          nextAvailableHour,
+          lowestHourlyRate,
+          floorTypes,
+          distanceKm,
+        };
+      });
+
+    if (city && city !== 'all') {
+      cards = cards.filter((c) => c.tenant.city.toLowerCase() === city);
+    }
+    if (q) {
+      cards = cards.filter(
+        (c) =>
+          c.tenant.name.toLowerCase().includes(q) ||
+          c.tenant.city.toLowerCase().includes(q) ||
+          c.tenant.address.toLowerCase().includes(q)
+      );
+    }
+    if (floor && floor !== 'all') {
+      cards = cards.filter((c) => c.floorTypes.includes(floor as FloorType));
+    }
+    if (availableOnly) {
+      cards = cards.filter((c) => c.availableNowCount > 0);
+    }
+
+    if (sortBy === 'lowest_price') {
+      cards.sort((a, b) => a.lowestHourlyRate - b.lowestHourlyRate);
+    } else if (sortBy === 'most_available') {
+      cards.sort((a, b) => b.availableNowCount - a.availableNowCount);
+    } else {
+      cards.sort((a, b) => {
+        if (a.distanceKm !== null && b.distanceKm !== null) {
+          return a.distanceKm - b.distanceKm;
+        }
+        return b.availableNowCount - a.availableNowCount;
+      });
+    }
+
+    const cities = Array.from(new Set(state.tenants.map((t) => t.city)));
+    res.json({ tenants: cards, cities });
+  });
+
+  // Zero-Friction Public GOR Schedule (Privacy-safe: never leaks customer name or WA)
+  app.get('/api/public/tenants/:slug/schedule', (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'GOR tidak ditemukan.' });
+      return;
+    }
+    const date =
+      typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+        ? req.query.date
+        : getTodayIsoDate();
+
+    const courts = state.courts.filter((c) => c.tenantId === tenant.id);
+    const rules = state.pricingRules.filter((r) => r.tenantId === tenant.id);
+    const vouchers = state.vouchers.filter(
+      (v) => v.tenantId === tenant.id && v.isActive
+    );
+    const paymentSettings = state.paymentSettings.find(
+      (ps) => ps.tenantId === tenant.id
+    );
+
+    const occupiedSlots = state.bookings
+      .filter(
+        (b) =>
+          b.tenantId === tenant.id &&
+          b.date === date &&
+          b.status !== 'cancelled' &&
+          !(
+            b.status === 'pending_payment' &&
+            b.holdExpiresAt &&
+            new Date(b.holdExpiresAt).getTime() < Date.now()
+          )
+      )
+      .map((b) => ({
+        id: b.id,
+        courtId: b.courtId,
+        startHour: b.startHour,
+        endHour: b.endHour,
+        bookingType: b.bookingType,
+        status: b.status,
+        // Privacy strict: only show "Terisi" or Mabar seat availability, never customer PII
+        publicLabel:
+          b.bookingType === 'mabar'
+            ? `Sesi Mabar (${b.mabarParticipants.length}/${b.mabarQuota ?? 8})`
+            : 'Terisi',
+        mabarQuota: b.mabarQuota,
+        mabarJoined: b.mabarParticipants.length,
+        mabarFeePerPerson: b.mabarFeePerPerson,
+      }));
+
+    res.json({
+      tenant,
+      date,
+      courts,
+      pricingRules: rules,
+      vouchers,
+      paymentSettings: paymentSettings
+        ? {
+            manualEnabled: paymentSettings.manualEnabled,
+            bankAccounts: paymentSettings.bankAccounts,
+            staticQrisEnabled: paymentSettings.staticQrisEnabled,
+            pgEnabled: paymentSettings.pgEnabled,
+            convenienceFee: paymentSettings.convenienceFee,
+          }
+        : null,
+      occupiedSlots,
+    });
+  });
+
+  // Dynamic Price Quote + Voucher & Stamp Loyalty Preview
+  app.post('/api/public/quote', optionalAuth, (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const {
+      tenantId,
+      courtId,
+      date,
+      startHour,
+      endHour,
+      customerType,
+      voucherCode,
+      paymentMethod,
+    } = req.body ?? {};
+
+    const tenant = state.tenants.find((t) => t.id === tenantId);
+    const court = state.courts.find((c) => c.id === courtId && c.tenantId === tenantId);
+    if (!tenant || !court) {
+      res.status(404).json({ error: 'Lapangan tidak ditemukan.' });
+      return;
+    }
+
+    const sHour = Number(startHour);
+    const eHour = Number(endHour);
+    if (
+      !Number.isInteger(sHour) ||
+      !Number.isInteger(eHour) ||
+      eHour <= sHour ||
+      sHour < tenant.openHour ||
+      eHour > tenant.closeHour
+    ) {
+      res.status(400).json({ error: 'Rentang jam sewa tidak valid.' });
+      return;
+    }
+
+    const dateStr =
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? date
+        : getTodayIsoDate();
+
+    const rules = state.pricingRules.filter((r) => r.tenantId === tenant.id);
+    const { baseAmount, breakdown } = calculateDynamicPricing({
+      rules,
+      floorType: court.floorType,
+      date: dateStr,
+      startHour: sHour,
+      endHour: eHour,
+      customerType: customerType === 'member' ? 'member' : 'umum',
+    });
+
+    // Stamp loyalty evaluation for authenticated player
+    let completedVisits = 0;
+    if (req.session?.userId) {
+      completedVisits = state.bookings.filter(
+        (b) =>
+          b.tenantId === tenant.id &&
+          b.playerId === req.session!.userId &&
+          b.status === 'paid'
+      ).length;
+    }
+    const eligibleForReward =
+      completedVisits > 0 &&
+      completedVisits % tenant.loyaltyTargetVisits === 0;
+    const loyaltyDiscount = eligibleForReward ? tenant.loyaltyRewardAmount : 0;
+
+    // Voucher validation
+    let voucherDiscount = 0;
+    let voucherMessage: string | undefined;
+    if (typeof voucherCode === 'string' && voucherCode.trim().length > 0) {
+      const code = voucherCode.trim().toUpperCase();
+      const voucher = state.vouchers.find(
+        (v) => v.tenantId === tenant.id && v.code.toUpperCase() === code && v.isActive
+      );
+      if (!voucher) {
+        voucherMessage = `Kode voucher "${code}" tidak ditemukan atau tidak aktif.`;
+      } else {
+        const hours = eHour - sHour;
+        const isWknd = isWeekendDate(dateStr);
+        const dayOk =
+          voucher.validDays === 'all' ||
+          (voucher.validDays === 'weekday' && !isWknd) ||
+          (voucher.validDays === 'weekend' && isWknd);
+        const hourOk =
+          sHour >= voucher.validStartHour && eHour <= voucher.validEndHour;
+        const usedCount = req.session?.userId
+          ? state.voucherRedemptions.filter(
+              (r) =>
+                r.voucherId === voucher.id && r.playerId === req.session!.userId
+            ).length
+          : 0;
+
+        if (hours < voucher.minHours) {
+          voucherMessage = `Voucher ${code} memerlukan minimal ${voucher.minHours} jam bermain.`;
+        } else if (!dayOk) {
+          voucherMessage = `Voucher ${code} hanya berlaku pada hari ${voucher.validDays === 'weekday' ? 'Senin–Jumat' : 'Sabtu–Minggu'}.`;
+        } else if (!hourOk) {
+          voucherMessage = `Voucher ${code} berlaku untuk jam ${String(voucher.validStartHour).padStart(2, '0')}:00–${String(voucher.validEndHour).padStart(2, '0')}:00.`;
+        } else if (usedCount >= voucher.maxUsagePerPlayer) {
+          voucherMessage = `Batas pemakaian voucher ${code} untuk akun Google Anda sudah tercapai.`;
+        } else {
+          voucherDiscount =
+            voucher.discountType === 'percent'
+              ? Math.round((baseAmount * voucher.discountValue) / 100)
+              : Math.min(voucher.discountValue, baseAmount);
+          voucherMessage = `Voucher ${code} diterapkan (-Rp${voucherDiscount.toLocaleString('id-ID')}).`;
+        }
+      }
+    }
+
+    const totalDiscount = Math.min(baseAmount, voucherDiscount + loyaltyDiscount);
+    const ps = state.paymentSettings.find((p) => p.tenantId === tenant.id);
+    const convenienceFee =
+      paymentMethod === 'pg_qris' && ps?.pgEnabled ? ps.convenienceFee : 0;
+    const finalAmount = Math.max(0, baseAmount - totalDiscount) + convenienceFee;
+
+    res.json({
+      baseAmount,
+      breakdown,
+      voucherDiscount,
+      loyaltyDiscount,
+      totalDiscount,
+      convenienceFee,
+      finalAmount,
+      loyaltyProgress: {
+        completedVisits,
+        targetVisits: tenant.loyaltyTargetVisits,
+        eligibleForReward,
+        rewardAmount: tenant.loyaltyRewardAmount,
+      },
+      voucherMessage,
+    });
+  });
+
+  // =========================================================================
+  // 3. PLAYER BOOKING, MABAR JOIN, PROOF UPLOAD, HISTORY & VOUCHER WALLET
+  // =========================================================================
+
+  app.post('/api/bookings/online', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const player = state.players.find((p) => p.id === req.session!.userId);
+    if (!player) {
+      res.status(401).json({ error: 'Akun pemain tidak valid.' });
+      return;
+    }
+
+    const {
+      tenantId,
+      courtId,
+      date,
+      startHour,
+      endHour,
+      phoneWa,
+      voucherCode,
+      paymentMethod,
+    } = req.body ?? {};
+
+    const tenant = state.tenants.find((t) => t.id === tenantId);
+    const court = state.courts.find(
+      (c) => c.id === courtId && c.tenantId === tenantId && c.status === 'active'
+    );
+    if (!tenant || !court) {
+      res.status(404).json({ error: 'Lapangan tidak tersedia.' });
+      return;
+    }
+
+    const cleanWa = normalizePhone(
+      typeof phoneWa === 'string' && phoneWa.trim() ? phoneWa : player.phoneWa
+    );
+    if (cleanWa.length < 9) {
+      res.status(400).json({ error: 'Masukkan nomor WhatsApp aktif Anda terlebih dahulu.' });
+      return;
+    }
+    if (!player.phoneWa) {
+      player.phoneWa = cleanWa;
+    }
+
+    const dateStr =
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? date
+        : getTodayIsoDate();
+    const sHour = Number(startHour);
+    const eHour = Number(endHour);
+    if (
+      !Number.isInteger(sHour) ||
+      !Number.isInteger(eHour) ||
+      eHour <= sHour ||
+      sHour < tenant.openHour ||
+      eHour > tenant.closeHour
+    ) {
+      res.status(400).json({ error: 'Jam booking tidak valid.' });
+      return;
+    }
+
+    if (hasSlotConflict(state.bookings, court.id, dateStr, sHour, eHour)) {
+      res.status(409).json({ error: 'Slot jam tersebut baru saja terisi. Pilih jam lain.' });
+      return;
+    }
+
+    const rules = state.pricingRules.filter((r) => r.tenantId === tenant.id);
+    const { baseAmount } = calculateDynamicPricing({
+      rules,
+      floorType: court.floorType,
+      date: dateStr,
+      startHour: sHour,
+      endHour: eHour,
+      customerType: 'umum',
+    });
+
+    const completedVisits = state.bookings.filter(
+      (b) =>
+        b.tenantId === tenant.id &&
+        b.playerId === player.id &&
+        b.status === 'paid'
+    ).length;
+    const loyaltyDiscount =
+      completedVisits > 0 && completedVisits % tenant.loyaltyTargetVisits === 0
+        ? tenant.loyaltyRewardAmount
+        : 0;
+
+    let appliedVoucherId: string | null = null;
+    let appliedVoucherCode: string | null = null;
+    let voucherDiscount = 0;
+
+    if (typeof voucherCode === 'string' && voucherCode.trim()) {
+      const code = voucherCode.trim().toUpperCase();
+      const v = state.vouchers.find(
+        (item) =>
+          item.tenantId === tenant.id &&
+          item.code.toUpperCase() === code &&
+          item.isActive
+      );
+      if (v) {
+        const usedCount = state.voucherRedemptions.filter(
+          (r) => r.voucherId === v.id && r.playerId === player.id
+        ).length;
+        const isWknd = isWeekendDate(dateStr);
+        const dayOk =
+          v.validDays === 'all' ||
+          (v.validDays === 'weekday' && !isWknd) ||
+          (v.validDays === 'weekend' && isWknd);
+        if (
+          eHour - sHour >= v.minHours &&
+          dayOk &&
+          sHour >= v.validStartHour &&
+          eHour <= v.validEndHour &&
+          usedCount < v.maxUsagePerPlayer
+        ) {
+          voucherDiscount =
+            v.discountType === 'percent'
+              ? Math.round((baseAmount * v.discountValue) / 100)
+              : Math.min(v.discountValue, baseAmount);
+          appliedVoucherId = v.id;
+          appliedVoucherCode = v.code;
+        }
+      }
+    }
+
+    const totalDiscount = Math.min(baseAmount, voucherDiscount + loyaltyDiscount);
+    const method: PaymentMethod =
+      paymentMethod === 'pg_qris' ||
+      paymentMethod === 'static_qris' ||
+      paymentMethod === 'manual_transfer'
+        ? paymentMethod
+        : 'manual_transfer';
+
+    const ps = state.paymentSettings.find((p) => p.tenantId === tenant.id);
+    const isPgQris = method === 'pg_qris' && Boolean(ps?.pgEnabled);
+    const convenienceFee = isPgQris ? ps!.convenienceFee : 0;
+    const totalAmount = Math.max(0, baseAmount - totalDiscount) + convenienceFee;
+
+    const bookingId = generateId('bk');
+    const booking: Booking = {
+      id: bookingId,
+      tenantId: tenant.id,
+      courtId: court.id,
+      playerId: player.id,
+      recurringId: null,
+      voucherId: appliedVoucherId,
+      voucherCode: appliedVoucherCode,
+      discountAmount: totalDiscount,
+      bookingType: 'regular',
+      date: dateStr,
+      startHour: sHour,
+      endHour: eHour,
+      customerName: player.name,
+      customerPhone: cleanWa,
+      baseAmount,
+      posAmount: 0,
+      convenienceFee,
+      totalAmount,
+      paidAmount: isPgQris ? totalAmount : 0,
+      status: isPgQris ? 'paid' : 'waiting_confirmation',
+      paymentMethod: method,
+      proofUrl: null,
+      holdExpiresAt: isPgQris
+        ? null
+        : new Date(Date.now() + 20 * 60_000).toISOString(),
+      mabarQuota: null,
+      mabarFeePerPerson: null,
+      mabarParticipants: [],
+      openBillItems: [],
+      createdAt: new Date().toISOString(),
+    };
+
+    state.bookings.unshift(booking);
+
+    if (appliedVoucherId) {
+      state.voucherRedemptions.push({
+        id: generateId('vr'),
+        voucherId: appliedVoucherId,
+        playerId: player.id,
+        bookingId,
+        usedAt: new Date().toISOString(),
+      });
+    }
+
+    if (isPgQris && ps) {
+      const netAmount = Math.max(0, baseAmount - totalDiscount);
+      ps.pgBalance += netAmount;
+      state.payments.unshift({
+        id: generateId('pay'),
+        tenantId: tenant.id,
+        bookingId,
+        method: 'pg_qris',
+        amount: totalAmount,
+        convenienceFee,
+        status: 'verified',
+        proofUrl: null,
+        pgRefId: `QRIS-${Date.now().toString().slice(-8)}`,
+        verifiedBy: 'Webhook PG Otomatis',
+        paidAt: new Date().toISOString(),
+      });
+      addAudit(
+        tenant.id,
+        'Webhook PG',
+        'player',
+        'QRIS_AUTO_PAID',
+        `Pembayaran QRIS Dinamis lunas otomatis untuk ${court.name} (${player.name}) — GOR terima bersih Rp${netAmount.toLocaleString('id-ID')}`
+      );
+    }
+
+    await dbEngine.commit();
+    res.status(201).json({ booking });
+  });
+
+  // Join Open Play Mabar Session
+  app.post('/api/bookings/:id/mabar-join', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const booking = state.bookings.find((b) => b.id === req.params.id);
+    if (!booking || booking.bookingType !== 'mabar') {
+      res.status(404).json({ error: 'Sesi Mabar tidak ditemukan.' });
+      return;
+    }
+    const player = state.players.find((p) => p.id === req.session!.userId);
+    if (!player) {
+      res.status(401).json({ error: 'Akun tidak valid.' });
+      return;
+    }
+    const quota = booking.mabarQuota ?? 8;
+    if (booking.mabarParticipants.length >= quota) {
+      res.status(400).json({ error: 'Kuota sesi Mabar sudah penuh.' });
+      return;
+    }
+    const already = booking.mabarParticipants.some(
+      (mp) => mp.phone && player.phoneWa && normalizePhone(mp.phone) === normalizePhone(player.phoneWa)
+    );
+    if (already) {
+      res.status(400).json({ error: 'Anda sudah terdaftar di sesi Mabar ini.' });
+      return;
+    }
+
+    booking.mabarParticipants.push({
+      id: generateId('mp'),
+      name: player.name,
+      phone: player.phoneWa || req.body?.phoneWa || '08120000000',
+      paid: Boolean(req.body?.paidNow),
+    });
+
+    if (req.body?.paidNow && booking.mabarFeePerPerson) {
+      booking.paidAmount += booking.mabarFeePerPerson;
+      if (booking.paidAmount >= booking.totalAmount) {
+        booking.status = 'paid';
+      }
+    }
+
+    await dbEngine.commit();
+    res.json({ booking });
+  });
+
+  // Upload payment proof (Player own booking)
+  app.post('/api/bookings/:id/proof', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const booking = state.bookings.find((b) => b.id === req.params.id);
+    if (!booking) {
+      res.status(404).json({ error: 'Pesanan tidak ditemukan.' });
+      return;
+    }
+    if (
+      booking.playerId !== req.session!.userId &&
+      req.session!.role === 'player'
+    ) {
+      res.status(403).json({ error: 'Anda hanya dapat mengunggah bukti untuk pesanan sendiri.' });
+      return;
+    }
+    const { proofUrl } = req.body ?? {};
+    if (typeof proofUrl !== 'string' || !isSafeImageUrl(proofUrl)) {
+      res.status(400).json({ error: 'Format gambar bukti transfer tidak valid.' });
+      return;
+    }
+    booking.proofUrl = proofUrl;
+    booking.status = 'waiting_confirmation';
+    await dbEngine.commit();
+    res.json({ booking });
+  });
+
+  // Player Dashboard: Active orders, full play history (+POS bills), voucher wallet & stamp progress
+  app.get('/api/player/dashboard', requireAuth, (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const player = state.players.find((p) => p.id === req.session!.userId);
+    if (!player) {
+      res.status(404).json({ error: 'Akun pemain tidak ditemukan.' });
+      return;
+    }
+
+    const myBookings = state.bookings
+      .filter((b) => b.playerId === player.id)
+      .map((b) => {
+        const tenant = state.tenants.find((t) => t.id === b.tenantId);
+        const court = state.courts.find((c) => c.id === b.courtId);
+        const ps = state.paymentSettings.find((p) => p.tenantId === b.tenantId);
+        return {
+          ...b,
+          tenantName: tenant?.name ?? 'GOR',
+          tenantSlug: tenant?.slug ?? '',
+          tenantWhatsapp: tenant?.whatsappNumber ?? '',
+          courtName: court?.name ?? 'Lapangan',
+          bankAccounts: ps?.bankAccounts ?? [],
+        };
+      })
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+
+    const loyaltyByTenant = state.tenants.map((t) => {
+      const paidVisits = state.bookings.filter(
+        (b) =>
+          b.tenantId === t.id &&
+          b.playerId === player.id &&
+          b.status === 'paid'
+      ).length;
+      return {
+        tenantId: t.id,
+        tenantName: t.name,
+        tenantSlug: t.slug,
+        paidVisits,
+        targetVisits: t.loyaltyTargetVisits,
+        rewardAmount: t.loyaltyRewardAmount,
+        remainingForReward:
+          t.loyaltyTargetVisits - (paidVisits % t.loyaltyTargetVisits),
+        readyToClaim:
+          paidVisits > 0 && paidVisits % t.loyaltyTargetVisits === 0,
+      };
+    });
+
+    const walletVouchers = state.vouchers
+      .filter((v) => v.isActive)
+      .map((v) => {
+        const tenant = state.tenants.find((t) => t.id === v.tenantId);
+        const usedByMe = state.voucherRedemptions.filter(
+          (r) => r.voucherId === v.id && r.playerId === player.id
+        ).length;
+        return {
+          ...v,
+          tenantName: tenant?.name ?? 'GOR',
+          tenantSlug: tenant?.slug ?? '',
+          usedByMe,
+          remainingQuota: Math.max(0, v.maxUsagePerPlayer - usedByMe),
+        };
+      });
+
+    res.json({
+      player,
+      bookings: myBookings,
+      loyaltyByTenant,
+      walletVouchers,
+    });
+  });
+
+  // =========================================================================
+  // 4. TENANT WORKSPACE: 1-SCREEN MATRIX, WALK-IN, RECURRING, POS OPEN BILL
+  // =========================================================================
+
+  app.get('/api/tenants/:tenantId/workspace', (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant GOR tidak ditemukan.' });
+      return;
+    }
+    const date =
+      typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+        ? req.query.date
+        : getTodayIsoDate();
+
+    const plan = state.plans.find((p) => p.id === tenant.subscriptionPlanId)!;
+    const courts = state.courts.filter((c) => c.tenantId === tenant.id);
+    const bookings = state.bookings.filter(
+      (b) => b.tenantId === tenant.id && b.date === date && b.status !== 'cancelled'
+    );
+    const allTenantBookings = state.bookings.filter((b) => b.tenantId === tenant.id);
+    const posItems = state.posItems.filter((i) => i.tenantId === tenant.id);
+    const pricingRules = state.pricingRules.filter((r) => r.tenantId === tenant.id);
+    const vouchers = state.vouchers.filter((v) => v.tenantId === tenant.id);
+    const ads = state.tenantAds.filter((a) => a.tenantId === tenant.id);
+    const screens = state.courtScreens.filter((s) => s.tenantId === tenant.id);
+    const paymentSettings = state.paymentSettings.find(
+      (p) => p.tenantId === tenant.id
+    )!;
+    const payouts = state.payouts.filter((p) => p.tenantId === tenant.id);
+    const staff = state.staff.filter((s) => s.tenantId === tenant.id);
+    const auditLogs = state.auditLogs.filter((l) => l.tenantId === tenant.id);
+
+    // Tenant-isolated CRM Mini (PRD 2 & 3.6: Owner ONLY sees player history at their own GOR)
+    const crmMap = new Map<
+      string,
+      {
+        customerName: string;
+        customerPhone: string;
+        email: string | null;
+        visits: number;
+        totalSpent: number;
+        lastPlayed: string;
+      }
+    >();
+    for (const b of allTenantBookings) {
+      if (b.status === 'cancelled') continue;
+      const key = b.playerId || normalizePhone(b.customerPhone) || b.customerName;
+      const linkedPlayer = b.playerId
+        ? state.players.find((p) => p.id === b.playerId)
+        : null;
+      const prev = crmMap.get(key);
+      if (!prev) {
+        crmMap.set(key, {
+          customerName: b.customerName,
+          customerPhone: b.customerPhone,
+          email: linkedPlayer?.email ?? null,
+          visits: 1,
+          totalSpent: b.totalAmount,
+          lastPlayed: b.date,
+        });
+      } else {
+        prev.visits += 1;
+        prev.totalSpent += b.totalAmount;
+        if (b.date > prev.lastPlayed) prev.lastPlayed = b.date;
+      }
+    }
+    const loyalCustomers = Array.from(crmMap.values()).sort(
+      (a, b) => b.visits - a.visits
+    );
+
+    const todayRevenue = bookings.reduce((sum, b) => sum + b.paidAmount, 0);
+    const pendingConfirmations = allTenantBookings.filter(
+      (b) => b.status === 'waiting_confirmation'
+    );
+
+    res.json({
+      tenant,
+      plan,
+      date,
+      courts,
+      bookings,
+      pendingConfirmations,
+      posItems,
+      pricingRules,
+      vouchers,
+      ads,
+      screens,
+      paymentSettings,
+      payouts,
+      staff,
+      auditLogs,
+      loyalCustomers,
+      metrics: {
+        todayRevenue,
+        todayBookingCount: bookings.length,
+        activeCourtsCount: courts.filter((c) => c.status === 'active').length,
+        waitingCount: pendingConfirmations.length,
+      },
+    });
+  });
+
+  // Kasir 3-Click Booking Input (Regular / Member Recurring / Mabar Open Play)
+  app.post('/api/tenants/:tenantId/bookings', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant tidak ditemukan.' });
+      return;
+    }
+
+    const {
+      courtId,
+      date,
+      startHour,
+      endHour,
+      bookingType,
+      customerName,
+      customerPhone,
+      status,
+      paidAmount,
+      paymentMethod,
+      mabarQuota,
+      mabarFeePerPerson,
+      recurringWeeks,
+    } = req.body ?? {};
+
+    const court = state.courts.find(
+      (c) => c.id === courtId && c.tenantId === tenant.id
+    );
+    if (!court || court.status !== 'active') {
+      res.status(400).json({ error: 'Lapangan tidak aktif atau tidak ditemukan.' });
+      return;
+    }
+
+    const cleanName =
+      typeof customerName === 'string' && customerName.trim()
+        ? customerName.trim().slice(0, 80)
+        : '';
+    if (!cleanName) {
+      res.status(400).json({ error: 'Nama penyewa / grup wajib diisi.' });
+      return;
+    }
+
+    const dateStr =
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? date
+        : getTodayIsoDate();
+    const sHour = Number(startHour);
+    const eHour = Number(endHour);
+    if (
+      !Number.isInteger(sHour) ||
+      !Number.isInteger(eHour) ||
+      eHour <= sHour ||
+      sHour < tenant.openHour ||
+      eHour > tenant.closeHour
+    ) {
+      res.status(400).json({ error: 'Rentang jam tidak valid.' });
+      return;
+    }
+
+    if (hasSlotConflict(state.bookings, court.id, dateStr, sHour, eHour)) {
+      res.status(409).json({ error: 'Slot waktu bentrok dengan jadwal lain.' });
+      return;
+    }
+
+    const bType: BookingType =
+      bookingType === 'member' || bookingType === 'mabar' ? bookingType : 'regular';
+    const cleanPhone = normalizePhone(String(customerPhone || ''));
+
+    // Auto-link to Gmail player if WhatsApp number already registered!
+    const matchedPlayer = cleanPhone
+      ? state.players.find((p) => normalizePhone(p.phoneWa) === cleanPhone)
+      : undefined;
+
+    const rules = state.pricingRules.filter((r) => r.tenantId === tenant.id);
+    const { baseAmount } = calculateDynamicPricing({
+      rules,
+      floorType: court.floorType,
+      date: dateStr,
+      startHour: sHour,
+      endHour: eHour,
+      customerType: bType === 'member' ? 'member' : 'umum',
+    });
+
+    const bStatus: BookingStatus =
+      status === 'paid' || status === 'dp' || status === 'waiting_confirmation'
+        ? status
+        : 'paid';
+    const paid =
+      bStatus === 'paid'
+        ? baseAmount
+        : Math.max(0, Math.min(baseAmount, Number(paidAmount) || 0));
+
+    const method: PaymentMethod =
+      paymentMethod === 'manual_transfer' ||
+      paymentMethod === 'static_qris' ||
+      paymentMethod === 'edc' ||
+      paymentMethod === 'pg_qris'
+        ? paymentMethod
+        : 'cash';
+
+    let recurringId: string | null = null;
+    const createdBookings: Booking[] = [];
+
+    const weeks =
+      bType === 'member'
+        ? Math.min(Math.max(Number(recurringWeeks) || 4, 1), 8)
+        : 1;
+
+    if (bType === 'member') {
+      recurringId = generateId('rec');
+      const baseDt = new Date(`${dateStr}T00:00:00`);
+      const untilDt = new Date(baseDt.getTime() + (weeks - 1) * 7 * 86400_000);
+      state.recurringSchedules.push({
+        id: recurringId,
+        tenantId: tenant.id,
+        courtId: court.id,
+        playerId: matchedPlayer?.id ?? null,
+        customerName: cleanName,
+        customerPhone: cleanPhone,
+        dayOfWeek: baseDt.getDay(),
+        startHour: sHour,
+        endHour: eHour,
+        validUntil: untilDt.toISOString().slice(0, 10),
+      });
+    }
+
+    for (let w = 0; w < weeks; w++) {
+      const dt = new Date(`${dateStr}T00:00:00`);
+      dt.setDate(dt.getDate() + w * 7);
+      const iterDate = dt.toISOString().slice(0, 10);
+      if (w > 0 && hasSlotConflict(state.bookings, court.id, iterDate, sHour, eHour)) {
+        continue;
+      }
+      const bk: Booking = {
+        id: generateId('bk'),
+        tenantId: tenant.id,
+        courtId: court.id,
+        playerId: matchedPlayer?.id ?? null,
+        recurringId,
+        voucherId: null,
+        voucherCode: null,
+        discountAmount: 0,
+        bookingType: bType,
+        date: iterDate,
+        startHour: sHour,
+        endHour: eHour,
+        customerName: cleanName,
+        customerPhone: cleanPhone,
+        baseAmount,
+        posAmount: 0,
+        convenienceFee: 0,
+        totalAmount: baseAmount,
+        paidAmount: w === 0 ? paid : bStatus === 'paid' ? baseAmount : 0,
+        status: w === 0 ? bStatus : bStatus === 'paid' ? 'paid' : 'dp',
+        paymentMethod: method,
+        proofUrl: null,
+        holdExpiresAt: null,
+        mabarQuota: bType === 'mabar' ? Math.max(4, Number(mabarQuota) || 8) : null,
+        mabarFeePerPerson:
+          bType === 'mabar' ? Math.max(5000, Number(mabarFeePerPerson) || 35000) : null,
+        mabarParticipants: [],
+        openBillItems: [],
+        createdAt: new Date().toISOString(),
+      };
+      state.bookings.unshift(bk);
+      createdBookings.push(bk);
+    }
+
+    addAudit(
+      tenant.id,
+      'Kasir Operasional',
+      'cashier',
+      bType === 'member' ? 'RECURRING_BOOKING' : 'CREATE_BOOKING',
+      `${cleanName} — ${court.name} (${String(sHour).padStart(2, '0')}:00–${String(eHour).padStart(2, '0')}:00, ${createdBookings.length} jadwal)`
+    );
+
+    await dbEngine.commit();
+    res.status(201).json({
+      booking: createdBookings[0],
+      createdCount: createdBookings.length,
+      linkedToGmail: Boolean(matchedPlayer),
+    });
+  });
+
+  // Approve / Settle / Mixed Payment on Booking
+  app.post(
+    '/api/tenants/:tenantId/bookings/:bookingId/pay',
+    async (req: Request, res: Response) => {
+      const state = dbEngine.getState();
+      const booking = state.bookings.find(
+        (b) => b.id === req.params.bookingId && b.tenantId === req.params.tenantId
+      );
+      if (!booking) {
+        res.status(404).json({ error: 'Booking tidak ditemukan.' });
+        return;
+      }
+
+      const { amount, method, action } = req.body ?? {};
+      const payMethod: PaymentMethod =
+        method === 'manual_transfer' ||
+        method === 'static_qris' ||
+        method === 'edc' ||
+        method === 'pg_qris'
+          ? method
+          : 'cash';
+
+      if (action === 'approve_manual') {
+        const payAmt = Number(amount) > 0 ? Number(amount) : booking.totalAmount - booking.paidAmount;
+        booking.paidAmount = Math.min(booking.totalAmount, booking.paidAmount + payAmt);
+        booking.status = booking.paidAmount >= booking.totalAmount ? 'paid' : 'dp';
+        booking.holdExpiresAt = null;
+        state.payments.unshift({
+          id: generateId('pay'),
+          tenantId: booking.tenantId,
+          bookingId: booking.id,
+          method: booking.paymentMethod || payMethod,
+          amount: payAmt,
+          convenienceFee: 0,
+          status: 'verified',
+          proofUrl: booking.proofUrl,
+          pgRefId: null,
+          verifiedBy: 'Kasir GOR',
+          paidAt: new Date().toISOString(),
+        });
+        addAudit(
+          booking.tenantId,
+          'Kasir GOR',
+          'cashier',
+          'APPROVE_TRANSFER',
+          `Konfirmasi pembayaran ${booking.customerName} sebesar Rp${payAmt.toLocaleString('id-ID')}`
+        );
+      } else {
+        const payAmt = Math.max(0, Number(amount) || 0);
+        if (payAmt <= 0) {
+          res.status(400).json({ error: 'Nominal pembayaran harus lebih dari 0.' });
+          return;
+        }
+        booking.paidAmount = Math.min(booking.totalAmount, booking.paidAmount + payAmt);
+        booking.status = booking.paidAmount >= booking.totalAmount ? 'paid' : 'dp';
+        booking.paymentMethod = payMethod;
+        state.payments.unshift({
+          id: generateId('pay'),
+          tenantId: booking.tenantId,
+          bookingId: booking.id,
+          method: payMethod,
+          amount: payAmt,
+          convenienceFee: 0,
+          status: 'verified',
+          proofUrl: null,
+          pgRefId: null,
+          verifiedBy: 'Kasir GOR',
+          paidAt: new Date().toISOString(),
+        });
+        addAudit(
+          booking.tenantId,
+          'Kasir GOR',
+          'cashier',
+          'PAYMENT_SETTLED',
+          `Pelunasan ${payMethod} Rp${payAmt.toLocaleString('id-ID')} untuk ${booking.customerName}`
+        );
+      }
+
+      await dbEngine.commit();
+      res.json({ booking });
+    }
+  );
+
+  // Add POS Kantin item to Open Bill attached to a Court Booking
+  app.post(
+    '/api/tenants/:tenantId/bookings/:bookingId/open-bill',
+    async (req: Request, res: Response) => {
+      const state = dbEngine.getState();
+      const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+      const booking = state.bookings.find(
+        (b) => b.id === req.params.bookingId && b.tenantId === req.params.tenantId
+      );
+      if (!tenant || !booking) {
+        res.status(404).json({ error: 'Booking tidak ditemukan.' });
+        return;
+      }
+
+      const plan = state.plans.find((p) => p.id === tenant.subscriptionPlanId);
+      if (plan && !plan.hasPos) {
+        res.status(402).json({
+          error: 'Fitur POS Kantin (Open Bill) tersedia mulai paket Growth (Rp50.000/bulan).',
+          upgradeRequired: true,
+        });
+        return;
+      }
+
+      const { itemId, qty } = req.body ?? {};
+      const item = state.posItems.find(
+        (i) => i.id === itemId && i.tenantId === tenant.id
+      );
+      const quantity = Math.max(1, Math.min(50, Number(qty) || 1));
+      if (!item) {
+        res.status(404).json({ error: 'Produk kantin tidak ditemukan.' });
+        return;
+      }
+
+      const existing = booking.openBillItems.find((ob) => ob.itemId === item.id);
+      if (existing) {
+        existing.qty += quantity;
+        existing.subtotal = existing.qty * existing.unitPrice;
+      } else {
+        booking.openBillItems.push({
+          id: generateId('ob'),
+          bookingId: booking.id,
+          itemId: item.id,
+          itemName: item.name,
+          category: item.category,
+          qty: quantity,
+          unitPrice: item.price,
+          subtotal: item.price * quantity,
+        });
+      }
+
+      item.stock = Math.max(0, item.stock - quantity);
+      booking.posAmount = booking.openBillItems.reduce((s, i) => s + i.subtotal, 0);
+      booking.totalAmount =
+        Math.max(0, booking.baseAmount - booking.discountAmount) +
+        booking.posAmount +
+        booking.convenienceFee;
+      if (booking.paidAmount < booking.totalAmount && booking.status === 'paid') {
+        booking.status = 'dp';
+      }
+
+      addAudit(
+        tenant.id,
+        'Kasir Kantin',
+        'cashier',
+        'POS_OPEN_BILL',
+        `Tambah ${quantity}x ${item.name} ke nota ${booking.customerName}`
+      );
+
+      await dbEngine.commit();
+      res.json({ booking });
+    }
+  );
+
+  // Toggle Mabar participant payment status
+  app.patch(
+    '/api/tenants/:tenantId/bookings/:bookingId/mabar-participant',
+    async (req: Request, res: Response) => {
+      const state = dbEngine.getState();
+      const booking = state.bookings.find(
+        (b) => b.id === req.params.bookingId && b.tenantId === req.params.tenantId
+      );
+      if (!booking || booking.bookingType !== 'mabar') {
+        res.status(404).json({ error: 'Sesi Mabar tidak ditemukan.' });
+        return;
+      }
+      const { participantId, addName, addPhone } = req.body ?? {};
+      if (typeof addName === 'string' && addName.trim()) {
+        if (booking.mabarParticipants.length >= (booking.mabarQuota ?? 8)) {
+          res.status(400).json({ error: 'Kuota Mabar sudah penuh.' });
+          return;
+        }
+        booking.mabarParticipants.push({
+          id: generateId('mp'),
+          name: addName.trim().slice(0, 60),
+          phone: normalizePhone(String(addPhone || '')),
+          paid: false,
+        });
+      } else if (participantId) {
+        const target = booking.mabarParticipants.find((m) => m.id === participantId);
+        if (target) {
+          target.paid = !target.paid;
+        }
+      }
+      const paidCount = booking.mabarParticipants.filter((m) => m.paid).length;
+      booking.paidAmount = paidCount * (booking.mabarFeePerPerson ?? 35000);
+      booking.status = booking.paidAmount >= booking.totalAmount ? 'paid' : 'dp';
+      await dbEngine.commit();
+      res.json({ booking });
+    }
+  );
+
+  // =========================================================================
+  // 5. OWNER GOR MANAGEMENT (Hard Limits, Courts, Pricing, Vouchers, Ads, Payouts)
+  // =========================================================================
+
+  // Add Court with SaaS Plan Hard Limit Enforcement (PRD §6)
+  app.post('/api/tenants/:tenantId/courts', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant tidak ditemukan.' });
+      return;
+    }
+    const plan = state.plans.find((p) => p.id === tenant.subscriptionPlanId)!;
+    const activeCourts = state.courts.filter(
+      (c) => c.tenantId === tenant.id && c.status === 'active'
+    );
+    if (plan.maxCourts !== null && activeCourts.length >= plan.maxCourts) {
+      res.status(402).json({
+        error: `Batas maksimal paket ${plan.name} tercapai (${plan.maxCourts} lapangan aktif). Upgrade ke paket Growth atau Pro untuk menambah lapangan.`,
+        upgradeRequired: true,
+        currentPlan: plan.id,
+      });
+      return;
+    }
+
+    const { name, floorType } = req.body ?? {};
+    const nextNum = state.courts.filter((c) => c.tenantId === tenant.id).length + 1;
+    const cleanName =
+      typeof name === 'string' && name.trim()
+        ? name.trim().slice(0, 40)
+        : `Lapangan ${nextNum}`;
+    const validFloor: FloorType =
+      floorType === 'wood' || floorType === 'cement' ? floorType : 'vinyl';
+
+    const courtId = generateId('c');
+    const code = `L${nextNum}`;
+    const court = {
+      id: courtId,
+      tenantId: tenant.id,
+      name: cleanName,
+      code,
+      floorType: validFloor,
+      status: 'active' as const,
+    };
+    state.courts.push(court);
+    state.courtScreens.push({
+      id: generateId('scr'),
+      tenantId: tenant.id,
+      courtId,
+      deviceToken: `tv-${tenant.slug.slice(0, 6)}-${code.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`,
+      adIntervalSec: 25,
+      adDurationSec: 10,
+      soundEnabled: true,
+    });
+
+    addAudit(
+      tenant.id,
+      'Owner GOR',
+      'owner',
+      'ADD_COURT',
+      `Menambah ${cleanName} (${validFloor})`
+    );
+    await dbEngine.commit();
+    res.status(201).json({ court });
+  });
+
+  app.patch('/api/tenants/:tenantId/courts/:courtId', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const court = state.courts.find(
+      (c) => c.id === req.params.courtId && c.tenantId === req.params.tenantId
+    );
+    if (!court) {
+      res.status(404).json({ error: 'Lapangan tidak ditemukan.' });
+      return;
+    }
+    const { status, floorType } = req.body ?? {};
+    if (status === 'active' || status === 'maintenance') {
+      court.status = status;
+    }
+    if (floorType === 'vinyl' || floorType === 'wood' || floorType === 'cement') {
+      court.floorType = floorType;
+    }
+    await dbEngine.commit();
+    res.json({ court });
+  });
+
+  // Self-Service SaaS Plan Upgrade
+  app.post('/api/tenants/:tenantId/upgrade', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    const plan = state.plans.find((p) => p.id === req.body?.planId);
+    if (!tenant || !plan) {
+      res.status(400).json({ error: 'Paket langganan tidak valid.' });
+      return;
+    }
+    tenant.subscriptionPlanId = plan.id;
+    const nextMonth = new Date();
+    nextMonth.setDate(nextMonth.getDate() + 30);
+    tenant.subscriptionExpiresAt = nextMonth.toISOString().slice(0, 10);
+
+    addAudit(
+      tenant.id,
+      'Owner GOR',
+      'owner',
+      'PLAN_UPGRADE',
+      `Upgrade paket langganan ke ${plan.name} (Rp${plan.priceMonthly.toLocaleString('id-ID')}/bulan) via QRIS Platform`
+    );
+    await dbEngine.commit();
+    res.json({ tenant, plan });
+  });
+
+  // Create Tenant Voucher
+  app.post('/api/tenants/:tenantId/vouchers', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant tidak ditemukan.' });
+      return;
+    }
+    const plan = state.plans.find((p) => p.id === tenant.subscriptionPlanId)!;
+    if (!plan.hasVouchers) {
+      res.status(402).json({
+        error: 'Program Voucher & Diskon tersedia mulai paket Growth.',
+        upgradeRequired: true,
+      });
+      return;
+    }
+
+    const {
+      code,
+      title,
+      discountType,
+      discountValue,
+      minHours,
+      validDays,
+      validStartHour,
+      validEndHour,
+      maxUsagePerPlayer,
+    } = req.body ?? {};
+
+    const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+    if (cleanCode.length < 3) {
+      res.status(400).json({ error: 'Kode voucher minimal 3 karakter alfanumerik.' });
+      return;
+    }
+
+    const voucher = {
+      id: generateId('v'),
+      tenantId: tenant.id,
+      code: cleanCode,
+      title: String(title || `Promo ${cleanCode}`).trim().slice(0, 80),
+      discountType: discountType === 'fixed' ? ('fixed' as const) : ('percent' as const),
+      discountValue: Math.max(1, Number(discountValue) || 10),
+      minHours: Math.max(1, Number(minHours) || 1),
+      validDays:
+        validDays === 'weekday' || validDays === 'weekend'
+          ? (validDays as 'weekday' | 'weekend')
+          : ('all' as const),
+      validStartHour: Math.max(6, Number(validStartHour) || 7),
+      validEndHour: Math.min(24, Number(validEndHour) || 23),
+      maxUsagePerPlayer: Math.max(1, Number(maxUsagePerPlayer) || 2),
+      expiresAt: '2027-06-30',
+      isActive: true,
+    };
+    state.vouchers.unshift(voucher);
+    await dbEngine.commit();
+    res.status(201).json({ voucher });
+  });
+
+  // Create Tenant Partner Ad for Court TV Screen (with Plan Hard Limit!)
+  app.post('/api/tenants/:tenantId/ads', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant tidak ditemukan.' });
+      return;
+    }
+    const plan = state.plans.find((p) => p.id === tenant.subscriptionPlanId)!;
+    const currentAds = state.tenantAds.filter((a) => a.tenantId === tenant.id && a.isActive);
+    if (plan.maxAds !== null && currentAds.length >= plan.maxAds) {
+      res.status(402).json({
+        error: `Kuota iklan mitra paket ${plan.name} penuh (maks. ${plan.maxAds} iklan). Upgrade paket untuk menambah slot iklan TV.`,
+        upgradeRequired: true,
+      });
+      return;
+    }
+
+    const { partnerName, headline, subtext, mediaUrl } = req.body ?? {};
+    const imgUrl =
+      typeof mediaUrl === 'string' && mediaUrl.trim() && isSafeImageUrl(mediaUrl.trim())
+        ? mediaUrl.trim()
+        : '/src/assets/images/ad_banner_shuttle_1796457434148.jpg';
+
+    const ad = {
+      id: generateId('ad'),
+      tenantId: tenant.id,
+      partnerName: String(partnerName || 'Mitra Lokal').trim().slice(0, 60),
+      headline: String(headline || 'Promo Spesial Pengunjung GOR').trim().slice(0, 100),
+      subtext: String(subtext || 'Tunjukkan bukti booking untuk klaim penawaran mitra.').trim().slice(0, 160),
+      mediaType: 'image' as const,
+      mediaUrl: imgUrl,
+      targetCourtIds: [],
+      startDate: getTodayIsoDate(),
+      endDate: '2027-06-30',
+      isActive: true,
+    };
+    state.tenantAds.unshift(ad);
+    await dbEngine.commit();
+    res.status(201).json({ ad });
+  });
+
+  // Update Court Screen settings or Revoke Device Token
+  app.patch('/api/tenants/:tenantId/screens/:screenId', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const screen = state.courtScreens.find(
+      (s) => s.id === req.params.screenId && s.tenantId === req.params.tenantId
+    );
+    if (!screen) {
+      res.status(404).json({ error: 'Konfigurasi screen tidak ditemukan.' });
+      return;
+    }
+    const { adIntervalSec, adDurationSec, soundEnabled, revokeToken } = req.body ?? {};
+    if (typeof adIntervalSec === 'number') {
+      screen.adIntervalSec = Math.max(10, Math.min(600, adIntervalSec));
+    }
+    if (typeof adDurationSec === 'number') {
+      screen.adDurationSec = Math.max(5, Math.min(60, adDurationSec));
+    }
+    if (typeof soundEnabled === 'boolean') {
+      screen.soundEnabled = soundEnabled;
+    }
+    if (revokeToken === true) {
+      screen.deviceToken = `tv-revoked-${crypto.randomBytes(5).toString('hex')}`;
+      addAudit(
+        screen.tenantId,
+        'Owner GOR',
+        'owner',
+        'REVOKE_SCREEN_TOKEN',
+        `Token TV Screen diperbarui untuk keamanan perangkat`
+      );
+    }
+    await dbEngine.commit();
+    res.json({ screen });
+  });
+
+  // Update Hybrid Payment Settings / Submit KYC for QRIS Dinamis Sub-Account
+  app.patch('/api/tenants/:tenantId/payment-settings', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const ps = state.paymentSettings.find((p) => p.tenantId === req.params.tenantId);
+    if (!ps) {
+      res.status(404).json({ error: 'Pengaturan pembayaran tidak ditemukan.' });
+      return;
+    }
+    const { manualEnabled, staticQrisEnabled, bankName, accountNumber, accountHolder, submitKyc } =
+      req.body ?? {};
+
+    if (typeof manualEnabled === 'boolean') ps.manualEnabled = manualEnabled;
+    if (typeof staticQrisEnabled === 'boolean') ps.staticQrisEnabled = staticQrisEnabled;
+    if (bankName && accountNumber && accountHolder) {
+      ps.bankAccounts = [
+        {
+          bankName: String(bankName).trim().slice(0, 30),
+          accountNumber: String(accountNumber).replace(/[^\d]/g, '').slice(0, 24),
+          accountHolder: String(accountHolder).trim().slice(0, 60),
+        },
+        ...ps.bankAccounts.slice(1),
+      ];
+    }
+    if (submitKyc === true) {
+      ps.kycStatus = 'pending';
+      addAudit(
+        ps.tenantId,
+        'Owner GOR',
+        'owner',
+        'SUBMIT_PG_KYC',
+        'Pengajuan KYC Sub-Account QRIS Dinamis dikirim ke Super Admin Platform'
+      );
+    }
+    await dbEngine.commit();
+    res.json({ paymentSettings: ps });
+  });
+
+  // Request Payout (Tarik Saldo Sub-Account QRIS Dinamis)
+  app.post('/api/tenants/:tenantId/payouts', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const ps = state.paymentSettings.find((p) => p.tenantId === req.params.tenantId);
+    if (!ps || !ps.pgEnabled) {
+      res.status(400).json({ error: 'Sub-Account QRIS Dinamis belum aktif.' });
+      return;
+    }
+    const amount = Number(req.body?.amount) || 0;
+    if (amount < 50000 || amount > ps.pgBalance) {
+      res.status(400).json({
+        error: `Nominal penarikan minimal Rp50.000 dan maksimal Rp${ps.pgBalance.toLocaleString('id-ID')}.`,
+      });
+      return;
+    }
+    const primaryBank = ps.bankAccounts[0] ?? {
+      bankName: 'BCA',
+      accountNumber: '0000000000',
+      accountHolder: 'Owner GOR',
+    };
+    ps.pgBalance -= amount;
+    const payout = {
+      id: generateId('po'),
+      tenantId: ps.tenantId,
+      bankName: primaryBank.bankName,
+      accountNumber: primaryBank.accountNumber,
+      accountHolder: primaryBank.accountHolder,
+      amount,
+      payoutFee: 5000,
+      status: 'completed' as const,
+      pgPayoutId: `DISB-${Date.now().toString().slice(-8)}`,
+      createdAt: new Date().toISOString(),
+    };
+    state.payouts.unshift(payout);
+    addAudit(
+      ps.tenantId,
+      'Owner GOR',
+      'owner',
+      'PAYOUT_REQUEST',
+      `Tarik saldo QRIS Rp${amount.toLocaleString('id-ID')} ke ${primaryBank.bankName} ${primaryBank.accountNumber}`
+    );
+    await dbEngine.commit();
+    res.status(201).json({ payout, remainingBalance: ps.pgBalance });
+  });
+
+  // Self-Service Register New GOR Tenant
+  app.post('/api/tenants/register', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const { name, city, address, whatsappNumber, planId } = req.body ?? {};
+    const cleanName = String(name || '').trim().slice(0, 80);
+    if (cleanName.length < 3) {
+      res.status(400).json({ error: 'Nama GOR minimal 3 karakter.' });
+      return;
+    }
+    const baseSlug = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const slug = state.tenants.some((t) => t.slug === baseSlug)
+      ? `${baseSlug}-${crypto.randomBytes(2).toString('hex')}`
+      : baseSlug;
+
+    const validPlan =
+      planId === 'growth' || planId === 'pro' ? planId : ('starter' as const);
+    const tenantId = generateId('t');
+    const tenant = {
+      id: tenantId,
+      name: cleanName,
+      slug,
+      address: String(address || 'Jl. Olahraga Utama No. 1').trim().slice(0, 120),
+      city: String(city || 'Jakarta Selatan').trim().slice(0, 50),
+      latitude: -6.21 + (Math.random() - 0.5) * 0.08,
+      longitude: 106.82 + (Math.random() - 0.5) * 0.08,
+      openHour: 7,
+      closeHour: 22,
+      whatsappNumber: normalizePhone(String(whatsappNumber || '6281200001111')),
+      coverImage: '/src/assets/images/court_vinyl_pro_1796457432602.jpg',
+      subscriptionPlanId: validPlan,
+      subscriptionExpiresAt: '2027-01-30',
+      loyaltyTargetVisits: 5,
+      loyaltyRewardAmount: 15000,
+      isActive: true,
+    };
+    state.tenants.push(tenant);
+
+    // Bootstrap 2 starter courts + default pricing + screen tokens + manual payment settings
+    for (let i = 1; i <= 2; i++) {
+      const courtId = generateId('c');
+      state.courts.push({
+        id: courtId,
+        tenantId,
+        name: `Lapangan ${i}`,
+        code: `L${i}`,
+        floorType: 'vinyl',
+        status: 'active',
+      });
+      state.courtScreens.push({
+        id: generateId('scr'),
+        tenantId,
+        courtId,
+        deviceToken: `tv-${slug.slice(0, 6)}-l${i}-${crypto.randomBytes(3).toString('hex')}`,
+        adIntervalSec: 25,
+        adDurationSec: 10,
+        soundEnabled: true,
+      });
+    }
+    state.pricingRules.push(
+      {
+        id: generateId('pr'),
+        tenantId,
+        floorType: 'vinyl',
+        dayType: 'weekday',
+        startHour: 7,
+        endHour: 17,
+        customerType: 'umum',
+        hourlyRate: 50000,
+      },
+      {
+        id: generateId('pr'),
+        tenantId,
+        floorType: 'vinyl',
+        dayType: 'weekday',
+        startHour: 17,
+        endHour: 22,
+        customerType: 'umum',
+        hourlyRate: 75000,
+      },
+      {
+        id: generateId('pr'),
+        tenantId,
+        floorType: 'vinyl',
+        dayType: 'weekend',
+        startHour: 7,
+        endHour: 22,
+        customerType: 'umum',
+        hourlyRate: 85000,
+      }
+    );
+    state.paymentSettings.push({
+      tenantId,
+      manualEnabled: true,
+      bankAccounts: [
+        { bankName: 'BCA', accountNumber: '1234567890', accountHolder: cleanName },
+      ],
+      staticQrisEnabled: true,
+      pgEnabled: false,
+      pgSubaccountId: null,
+      kycStatus: 'not_submitted',
+      convenienceFee: 2500,
+      pgBalance: 0,
+    });
+
+    await dbEngine.commit();
+    res.status(201).json({ tenant });
+  });
+
+  // =========================================================================
+  // 6. COURT TV SCREEN (Token-authenticated Read-Only Polling Endpoint)
+  // =========================================================================
+
+  app.get('/api/screen/:slug/:courtCode', (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.slug === req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'GOR tidak ditemukan.' });
+      return;
+    }
+    const court = state.courts.find(
+      (c) =>
+        c.tenantId === tenant.id &&
+        c.code.toLowerCase() === req.params.courtCode.toLowerCase()
+    );
+    if (!court) {
+      res.status(404).json({ error: 'Lapangan tidak ditemukan.' });
+      return;
+    }
+    const screen = state.courtScreens.find((s) => s.courtId === court.id);
+    const providedToken = String(req.query.token || '');
+    if (!screen || (providedToken && providedToken !== screen.deviceToken)) {
+      res.status(403).json({
+        error: 'Token perangkat Screen TV tidak valid atau telah dicabut oleh Owner GOR.',
+      });
+      return;
+    }
+
+    const today = getTodayIsoDate();
+    const nowHour = new Date().getHours();
+    const todaysBookings = state.bookings
+      .filter(
+        (b) =>
+          b.courtId === court.id &&
+          b.date === today &&
+          b.status !== 'cancelled'
+      )
+      .sort((a, b) => a.startHour - b.startHour);
+
+    const activeBooking =
+      todaysBookings.find((b) => nowHour >= b.startHour && nowHour < b.endHour) ||
+      todaysBookings[0] ||
+      null;
+
+    const nextBooking = activeBooking
+      ? todaysBookings.find((b) => b.startHour >= activeBooking.endHour) || null
+      : todaysBookings[0] || null;
+
+    const ads = state.tenantAds.filter(
+      (a) =>
+        a.tenantId === tenant.id &&
+        a.isActive &&
+        (a.targetCourtIds.length === 0 || a.targetCourtIds.includes(court.id))
+    );
+
+    res.json({
+      tenant: {
+        name: tenant.name,
+        slug: tenant.slug,
+        city: tenant.city,
+      },
+      court,
+      screen,
+      activeBooking: activeBooking
+        ? {
+            id: activeBooking.id,
+            customerName: activeBooking.customerName,
+            bookingType: activeBooking.bookingType,
+            startHour: activeBooking.startHour,
+            endHour: activeBooking.endHour,
+            status: activeBooking.status,
+          }
+        : null,
+      nextBooking: nextBooking
+        ? {
+            customerName: nextBooking.customerName,
+            startHour: nextBooking.startHour,
+            endHour: nextBooking.endHour,
+          }
+        : null,
+      ads,
+      serverTimeIso: new Date().toISOString(),
+    });
+  });
+
+  // =========================================================================
+  // 7. SUPER ADMIN PLATFORM (Multi-Tenant Overview & KYC Verification)
+  // =========================================================================
+
+  app.get('/api/super-admin/overview', (_req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenantSummaries = state.tenants.map((t) => {
+      const plan = state.plans.find((p) => p.id === t.subscriptionPlanId)!;
+      const courtsCount = state.courts.filter((c) => c.tenantId === t.id).length;
+      const bookingsCount = state.bookings.filter((b) => b.tenantId === t.id).length;
+      const ps = state.paymentSettings.find((p) => p.tenantId === t.id)!;
+      return {
+        tenant: t,
+        plan,
+        courtsCount,
+        bookingsCount,
+        paymentSettings: ps,
+      };
+    });
+    const mrr = tenantSummaries.reduce((s, item) => s + item.plan.priceMonthly, 0);
+    const totalPgGmv = state.payments
+      .filter((p) => p.method === 'pg_qris' && p.status === 'verified')
+      .reduce((s, p) => s + p.amount, 0);
+
+    res.json({
+      tenantSummaries,
+      plans: state.plans,
+      stats: {
+        totalTenants: state.tenants.length,
+        totalPlayers: state.players.filter((p) => p.role === 'player').length,
+        mrr,
+        totalPgGmv,
+        pendingKycCount: tenantSummaries.filter(
+          (t) => t.paymentSettings.kycStatus === 'pending'
+        ).length,
+      },
+    });
+  });
+
+  app.post('/api/super-admin/tenants/:tenantId/verify-kyc', async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const ps = state.paymentSettings.find((p) => p.tenantId === req.params.tenantId);
+    if (!ps) {
+      res.status(404).json({ error: 'Tenant tidak ditemukan.' });
+      return;
+    }
+    const approve = req.body?.approve !== false;
+    ps.kycStatus = approve ? 'verified' : 'not_submitted';
+    ps.pgEnabled = approve;
+    if (approve && !ps.pgSubaccountId) {
+      ps.pgSubaccountId = `xen_sub_${ps.tenantId.replace('t-', '')}_${crypto.randomBytes(2).toString('hex')}`;
+    }
+    addAudit(
+      ps.tenantId,
+      'Super Admin Platform',
+      'super_admin',
+      approve ? 'KYC_APPROVED' : 'KYC_REJECTED',
+      approve
+        ? `Sub-Account QRIS Dinamis (${ps.pgSubaccountId}) disetujui dan aktif`
+        : 'Dokumen KYC ditolak, mohon unggah ulang'
+    );
+    await dbEngine.commit();
+    res.json({ paymentSettings: ps });
+  });
+
+  // =========================================================================
+  // 8. VITE DEV MIDDLEWARE / PRODUCTION STATIC HANDLER
+  // =========================================================================
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distPath, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found.');
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(
+      `SmashCourt SaaS server running on http://0.0.0.0:${PORT} (storage: ${dbEngine.storageMode})`
+    );
+  });
+}
+
+startServer();

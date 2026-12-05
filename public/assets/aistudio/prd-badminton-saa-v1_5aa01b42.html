@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PRD v1.1 — Badminton GOR Management SaaS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      /* Padelo-inspired Sporty Palette */
+      --bg-page: #f4f7f5;
+      --bg-surface: #ffffff;
+      --bg-dark: #0b1915;
+      --bg-dark-elevated: #132822;
+      --accent-volt: #c5f82a;
+      --accent-emerald: #10b981;
+      --accent-emerald-dark: #059669;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --border-light: #e2e8f0;
+      --border-dark: #1f3b32;
+
+      /* Status Colors (Matrix) */
+      --status-empty: #e2e8f0;
+      --status-pending: #f59e0b;
+      --status-paid: #10b981;
+      --status-member: #3b82f6;
+      --status-danger: #ef4444;
+
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --shadow-sm: 0 1px 3px rgba(11, 25, 21, 0.06);
+      --shadow-md: 0 8px 24px rgba(11, 25, 21, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      line-height: 1.65;
+      font-size: 15px;
+    }
+
+    /* Top Sticky Nav */
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(11, 25, 21, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-dark);
+      padding: 0 24px;
+    }
+
+    .top-nav-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      height: 60px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent-volt);
+      box-shadow: 0 0 12px var(--accent-volt);
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .nav-links::-webkit-scrollbar {
+      display: none;
+    }
+
+    .nav-links a {
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 999px;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--bg-dark);
+      background: var(--accent-volt);
+    }
+
+    .btn-print {
+      background: var(--accent-volt);
+      color: var(--bg-dark);
+      border: none;
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 12.5px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn-print:hover {
+      opacity: 0.9;
+      transform: translateY(-1px);
+    }
+
+    /* Hero Banner */
+    .hero {
+      background: linear-gradient(135deg, var(--bg-dark) 0%, #102a22 60%, #173d31 100%);
+      color: #ffffff;
+      padding: 56px 24px 48px;
+      border-bottom: 4px solid var(--accent-volt);
+    }
+
+    .hero-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(197, 248, 42, 0.14);
+      border: 1px solid rgba(197, 248, 42, 0.4);
+      color: var(--accent-volt);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+
+    .hero h1 {
+      font-size: clamp(28px, 4vw, 42px);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      margin-bottom: 14px;
+    }
+
+    .hero h1 span {
+      color: var(--accent-volt);
+    }
+
+    .hero-desc {
+      color: #cbd5e1;
+      max-width: 820px;
+      font-size: 16px;
+      margin-bottom: 28px;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+    }
+
+    .meta-item {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: var(--radius-sm);
+      padding: 12px 16px;
+    }
+
+    .meta-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+
+    .meta-value {
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .meta-value a {
+      color: var(--accent-volt);
+      text-decoration: underline;
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1180px;
+      margin: 32px auto 64px;
+      padding: 0 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    /* Section Card */
+    section.card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      box-shadow: var(--shadow-sm);
+      scroll-margin-top: 76px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .section-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--bg-dark);
+      color: var(--accent-volt);
+      font-weight: 800;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .section-header h2 {
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    h3 {
+      font-size: 16.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin: 22px 0 10px;
+    }
+
+    p {
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+
+    ul, ol {
+      padding-left: 20px;
+      margin-bottom: 14px;
+      color: var(--text-secondary);
+    }
+
+    li {
+      margin-bottom: 7px;
+    }
+
+    li strong {
+      color: var(--text-primary);
+    }
+
+    code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12.5px;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid #e2e8f0;
+    }
+
+    /* Callouts */
+    .callout {
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+      margin: 16px 0;
+      border-left: 4px solid var(--accent-emerald);
+      background: #ecfdf5;
+    }
+
+    .callout.warning {
+      border-left-color: var(--status-pending);
+      background: #fffbeb;
+    }
+
+    .callout.dark {
+      border-left-color: var(--accent-volt);
+      background: var(--bg-dark);
+      color: #e2e8f0;
+    }
+
+    .callout.dark strong {
+      color: var(--accent-volt);
+    }
+
+    .callout.dark p {
+      color: #cbd5e1;
+      margin-bottom: 0;
+    }
+
+    .callout-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 4px;
+      color: var(--text-primary);
+    }
+
+    .callout.dark .callout-title {
+      color: var(--accent-volt);
+    }
+
+    /* Grid Layouts */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+      margin: 14px 0;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+      margin: 14px 0;
+    }
+
+    .sub-card {
+      background: #f8fafc;
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+    }
+
+    .sub-card h4 {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* Tables */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 14px 0;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-light);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.8px;
+      text-align: left;
+    }
+
+    thead {
+      background: var(--bg-dark);
+      color: #ffffff;
+    }
+
+    th {
+      padding: 12px 14px;
+      font-weight: 700;
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    td {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border-light);
+      color: var(--text-secondary);
+      vertical-align: top;
+    }
+
+    tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+
+    td strong {
+      color: var(--text-primary);
+    }
+
+    /* Badges & Pills */
+    .badge {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .badge-gray { background: #e2e8f0; color: #334155; }
+    .badge-yellow { background: #fef3c7; color: #92400e; }
+    .badge-green { background: #d1fae5; color: #065f46; }
+    .badge-blue { background: #dbeafe; color: #1e40af; }
+    .badge-red { background: #fee2e2; color: #991b1b; }
+    .badge-dark { background: var(--bg-dark); color: var(--accent-volt); }
+
+    /* Pricing Cards */
+    .pricing-card {
+      background: #ffffff;
+      border: 1.5px solid var(--border-light);
+      border-radius: var(--radius-md);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .pricing-card.featured {
+      border-color: var(--bg-dark);
+      background: linear-gradient(180deg, #0b1915 0%, #132822 100%);
+      color: #ffffff;
+      box-shadow: var(--shadow-md);
+    }
+
+    .pricing-card.featured h4,
+    .pricing-card.featured .price {
+      color: #ffffff;
+    }
+
+    .pricing-card.featured .price span,
+    .pricing-card.featured li,
+    .pricing-card.featured p {
+      color: #cbd5e1;
+    }
+
+    .pricing-card.featured li strong {
+      color: var(--accent-volt);
+    }
+
+    .price {
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--text-primary);
+      margin: 10px 0 4px;
+      letter-spacing: -0.02em;
+    }
+
+    .price span {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    /* Color Swatches */
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin: 14px 0;
+    }
+
+    .swatch {
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .swatch-color {
+      height: 54px;
+    }
+
+    .swatch-info {
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+
+    .swatch-info strong {
+      display: block;
+      color: var(--text-primary);
+    }
+
+    .swatch-info span {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+
+    /* Screen State Mockup Strip */
+    .screen-states {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .screen-box {
+      border-radius: var(--radius-md);
+      padding: 16px;
+      border: 1px solid var(--border-light);
+    }
+
+    .screen-box.active { background: #0b1915; color: #ffffff; border-color: #1f3b32; }
+    .screen-box.ad { background: #1e293b; color: #ffffff; }
+    .screen-box.warn { background: #fffbeb; border-color: #f59e0b; }
+    .screen-box.over { background: #fef2f2; border-color: #ef4444; }
+
+    .screen-box .timer-demo {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 24px;
+      font-weight: 800;
+      margin: 8px 0;
+    }
+
+    .screen-box.active .timer-demo { color: var(--accent-volt); }
+    .screen-box.warn .timer-demo { color: #d97706; }
+    .screen-box.over .timer-demo { color: #dc2626; }
+    .screen-box.active p, .screen-box.ad p { color: #cbd5e1; font-size: 13px; margin-bottom: 0; }
+    .screen-box.warn p, .screen-box.over p { font-size: 13px; margin-bottom: 0; }
+
+    footer {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+      padding: 24px;
+      border-top: 1px solid var(--border-light);
+    }
+
+    @media print {
+      .top-nav, .btn-print { display: none !important; }
+      body { background: #ffffff; }
+      section.card { box-shadow: none; break-inside: avoid; border: 1px solid #cbd5e1; }
+      .hero { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Navigation -->
+  <nav class="top-nav">
+    <div class="top-nav-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        BADMINTON GOR SAAS — PRD v1.1
+      </div>
+      <div class="nav-links">
+        <a href="#ringkasan">Ringkasan</a>
+        <a href="#rbac">Tenant & Peran</a>
+        <a href="#fitur-inti">Fitur Inti</a>
+        <a href="#court-screen">Court Screen</a>
+        <a href="#pembayaran">Pembayaran</a>
+        <a href="#langganan">Langganan</a>
+        <a href="#database">Database</a>
+        <a href="#desain">UI/UX</a>
+        <a href="#roadmap">Roadmap</a>
+      </div>
+      <button class="btn-print" onclick="window.print()">Cetak / PDF</button>
+    </div>
+  </nav>
+
+  <!-- Hero Banner -->
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="hero-badge">Product Requirements Document • v1.1 (Updated)</div>
+      <h1>Multi-Tenant <span>Badminton GOR</span> Management SaaS</h1>
+      <p class="hero-desc">
+        Platform SaaS <em>self-service</em> khusus operasional GOR Bulu Tangkis dengan manajemen jadwal 1-layar, POS kantin <em>open bill</em>, akun pemain via <strong>Google OAuth (Gmail)</strong> beserta riwayat &amp; program diskon tenant, pembayaran <strong>Hybrid (Manual + QRIS PG)</strong>, <em>landing page</em> geolokasi <em>real-time</em>, serta layar TV lapangan bertimer dan beriklan mitra.
+      </p>
+      <div class="meta-grid">
+        <div class="meta-item">
+          <div class="meta-label">Tanggal & Versi</div>
+          <div class="meta-value">5 Desember 2026 • v1.1</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Autentikasi Pemain</div>
+          <div class="meta-value">Google OAuth (Gmail) + Riwayat</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Arsitektur Pembayaran</div>
+          <div class="meta-value">Hybrid (Manual + QRIS Sub-Account)</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Referensi Desain UI</div>
+          <div class="meta-value">
+            <a href="https://preview.themeforest.net/item/padelo-padel-club-court-booking-elementor-pro-template-kit/full_screen_preview/58999352" target="_blank" rel="noopener noreferrer">Padelo Court Booking Kit ↗</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- 1. Ringkasan Eksekutif -->
+    <section id="ringkasan" class="card">
+      <div class="section-header">
+        <span class="section-num">01</span>
+        <h2>Ringkasan Eksekutif & Visi Produk</h2>
+      </div>
+      <p>
+        Aplikasi ini dirancang untuk memodernisasi operasional GOR Bulu Tangkis di Indonesia tanpa membebani pemilik GOR dengan biaya langganan mahal atau alur penggunaan yang rumit. Alih-alih sekadar menjadi alat pencatat jadwal, sistem ini mengubah biaya software menjadi <strong>aset penghasil pendapatan</strong> melalui fitur layar TV lapangan dengan slot iklan mitra lokal serta fitur retensi pelanggan berbasis riwayat bermain dan voucher diskon.
+      </p>
+
+      <div class="grid-3">
+        <div class="sub-card">
+          <h4>Prinsip UX: 3-Click Rule</h4>
+          <p>90% aktivitas harian kasir (cek jadwal, input <em>booking</em>, tambah nota kantin, terima bayar) selesai di satu layar utama dalam maksimal 3 klik.</p>
+        </div>
+        <div class="sub-card">
+          <h4>Web-First & 1-Klik Gmail</h4>
+          <p>Pemain tidak perlu mengunduh aplikasi. Cek jadwal berjalan publik, dan <em>booking</em> cukup 1-klik Login Google (Gmail) untuk menyimpan riwayat &amp; klaim voucher diskon.</p>
+        </div>
+        <div class="sub-card">
+          <h4>100% Self-Service</h4>
+          <p>Karena tarif langganan sangat terjangkau (mulai Rp25.000/bulan), pendaftaran GOR, pengaturan lapangan, harga, hingga <em>upgrade</em> paket berjalan mandiri otomatis.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Multi-Tenant & RBAC -->
+    <section id="rbac" class="card">
+      <div class="section-header">
+        <span class="section-num">02</span>
+        <h2>Arsitektur Multi-Tenant & Hak Akses (RBAC)</h2>
+      </div>
+      <p>
+        Setiap GOR beroperasi sebagai <strong>Tenant</strong> independen dengan isolasi data ketat (berbasis <code>tenant_id</code> dan URL unik <code>app.com/{slug-gor}</code>). Tenant mengelola sendiri lapangan, harga, member, program diskon, produk kantin, iklan TV, dan rekening pembayaran.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Peran (Role)</th>
+              <th>Ruang Lingkup Akses</th>
+              <th>Batasan Keamanan & Privasi</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Super Admin Platform</strong></td>
+              <td>Kelola semua tenant, paket langganan, verifikasi KYC QRIS Dinamis, monitoring transaksi platform &amp; <em>payout</em>.</td>
+              <td>Tidak mengubah data operasional transaksi harian milik GOR secara langsung.</td>
+            </tr>
+            <tr>
+              <td><strong>Owner GOR (Tenant Admin)</strong></td>
+              <td>Pengaturan penuh GOR: profil &amp; koordinat GPS, daftar lapangan, matriks harga, program voucher/diskon, manajemen staf, rekening/PG, iklan TV, laporan keuangan &amp; <em>audit log</em>.</td>
+              <td>Terisolasi ketat pada <code>tenant_id</code> sendiri; dibatasi kuota paket aktif; <strong>hanya boleh melihat riwayat pemain di GOR miliknya sendiri</strong>.</td>
+            </tr>
+            <tr>
+              <td><strong>Kasir / Admin Lapangan</strong></td>
+              <td>Operasional harian: 1-Screen Booking Matrix, input <em>walk-in</em>, konfirmasi transfer manual, POS kantin (<em>open bill</em>), tutup <em>shift</em> kasir.</td>
+              <td>Dilarang menghapus transaksi lunas, mengubah pengaturan rekening bank, atau mengubah laporan historis.</td>
+            </tr>
+            <tr>
+              <td><strong>Pemain (Google Account)</strong></td>
+              <td>Cek jadwal publik tanpa login; <em>booking</em> &amp; bayar via <strong>Login/Register Google OAuth (Gmail)</strong>; akses riwayat main, status pesanan aktif, &amp; dompet voucher.</td>
+              <td>1 akun global lintas GOR, namun akses detail transaksi dikunci ke <code>player_id</code> miliknya sendiri (+ UUID URL). Batas <em>temporary hold</em> &amp; klaim voucher dikunci per akun Gmail.</td>
+            </tr>
+            <tr>
+              <td><strong>Perangkat Screen TV</strong></td>
+              <td>Akses <em>read-only</em> halaman timer &amp; iklan per lapangan via URL bertoken perangkat (tanpa login akun).</td>
+              <td>Token terikat pada <code>court_id</code> spesifik; dapat di-<em>revoke</em> sewaktu-waktu oleh Owner GOR.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3. Spesifikasi Fitur Inti -->
+    <section id="fitur-inti" class="card">
+      <div class="section-header">
+        <span class="section-num">03</span>
+        <h2>Spesifikasi Fitur Inti</h2>
+      </div>
+
+      <h3>3.1 Landing Page Publik (Geolocation & Live Status)</h3>
+      <ul>
+        <li><strong>Deteksi Lokasi Otomatis:</strong> Mengambil koordinat (<code>latitude</code>, <code>longitude</code>) via Browser Geolocation API, lalu menghitung jarak ke setiap GOR aktif menggunakan fungsi spasial (<code>ST_Distance_Sphere</code> / PostGIS).</li>
+        <li><strong>Mitigasi Cold Start & Izin GPS:</strong> Jika pengguna menolak izin GPS atau tidak ada GOR dalam radius 10 km, sistem otomatis menampilkan GOR terdekat yang tersedia, pilihan daftar kota aktif, serta kolom pencarian manual.</li>
+        <li><strong>Indikator Status Real-Time:</strong> Setiap kartu GOR menampilkan ringkasan ketersediaan saat ini (di-<em>cache</em> 1–2 menit), contoh: <span class="badge badge-green">3 dari 4 Lapangan Tersedia</span> atau <span class="badge badge-red">Penuh hingga 21.00</span>.</li>
+        <li><strong>Filter Cepat:</strong> Urutkan dari jarak terdekat, filter <em>Tersedia Sekarang</em>, <em>Harga Terendah</em>, dan <em>Jenis Lantai (Karpet Vinyl / Kayu / Semen)</em>.</li>
+        <li><strong>Zero-Friction Public Link:</strong> Setiap GOR memiliki URL publik (misal <code>app.com/gor-jaya</code>) untuk dipasang di bio Instagram atau <em>auto-reply</em> WhatsApp guna memangkas chat cek jadwal berulang. Slot terisi hanya menampilkan status <em>"Terisi"</em> tanpa membocorkan nama/nomor WA penyewa lain.</li>
+      </ul>
+
+      <h3>3.2 Dashboard Kasir: 1-Screen Visual Grid (Timeline Matrix)</h3>
+      <ul>
+        <li><strong>Tata Letak Matriks:</strong> Baris = Daftar Lapangan (Lapangan 1, 2, 3, dst. beserta tipe lantai), Kolom = Jam Operasional GOR.</li>
+        <li><strong>Interaksi Cepat:</strong> Kasir cukup klik atau <em>drag</em> kotak jam kosong untuk membuka modal input cepat (Nama/WA, skema sewa, status bayar).</li>
+        <li><strong>Kode Warna Tegas:</strong>
+          <span class="badge badge-gray">Abu-abu: Kosong</span>
+          <span class="badge badge-yellow">Kuning: DP / Menunggu Konfirmasi</span>
+          <span class="badge badge-green">Hijau: Lunas</span>
+          <span class="badge badge-blue">Biru: Member Rutin</span>
+        </li>
+        <li><strong>Manajemen Lapangan Spesifik Bulu Tangkis:</strong> Atribut jenis lantai (Karpet Vinyl, Kayu, Semen) dan status lapangan (Aktif / Perbaikan).</li>
+      </ul>
+
+      <h3>3.3 Tiga Skema Booking Khas Bulu Tangkis</h3>
+      <div class="grid-3">
+        <div class="sub-card">
+          <h4>1. Sewa Reguler <span class="badge badge-green">Fixed Slot</span></h4>
+          <p>Sewa insidental per jam (1–3 jam) untuk pemain <em>walk-in</em> maupun <em>booking</em> online harian.</p>
+        </div>
+        <div class="sub-card">
+          <h4>2. Member Rutin <span class="badge badge-blue">Recurring</span></h4>
+          <p>Sekali input (misal: <em>"Grup Pak Budi, Lap. 2, tiap Selasa 19.00–21.00"</em>), sistem otomatis mengunci slot sebulan penuh, mendukung tagihan bulanan &amp; <em>reschedule</em> insidental.</p>
+        </div>
+        <div class="sub-card">
+          <h4>3. Sesi Mabar <span class="badge badge-dark">Open Play</span></h4>
+          <p>1 slot lapangan dibuka untuk kuota pemain (misal 8–12 orang) dengan pencatatan iuran/patungan per kepala.</p>
+        </div>
+      </div>
+
+      <h3>3.4 Matriks Harga Dinamis (Pricing Rules)</h3>
+      <p>
+        Tenant dapat menetapkan tarif otomatis berdasarkan kombinasi 4 variabel: <strong>Hari</strong> (<em>Weekday</em> vs <em>Weekend/Libur</em>), <strong>Rentang Jam</strong> (Pagi/Siang jam sepi vs Malam <em>Prime Time</em>), <strong>Jenis Lantai Lapangan</strong> (Karpet vs Non-Karpet), dan <strong>Tipe Pemain</strong> (Umum vs Member). Sistem wajib menghitung tarif secara akurat meskipun durasi main melintasi batas jam tarif yang berbeda (misal 16.00–18.00 saat <em>prime time</em> mulai pukul 17.00).
+      </p>
+
+      <h3>3.5 Gabung Nota (Open Bill) + Mini POS Kantin</h3>
+      <ul>
+        <li><strong>Keranjang Aktif Per Lapangan:</strong> Saat pemain <em>check-in</em>, sistem membuka <em>tab</em> nota aktif untuk lapangan tersebut.</li>
+        <li><strong>Item Khas GOR:</strong> Tambah cepat <em>shuttlecock</em> (per slop atau satuan), air mineral/minuman, sewa raket, hingga jasa pasang senar/grip langsung ke nota lapangan yang sama.</li>
+        <li><strong>Fleksibilitas Pelunasan:</strong> Mendukung skema DP di awal, pelunasan campuran (misal DP via transfer + pelunasan tunai di tempat), serta <em>split bill</em>.</li>
+      </ul>
+
+      <h3>3.6 Akun Pemain (Google OAuth), Riwayat Booking & Program Diskon Tenant</h3>
+      <div class="grid-2">
+        <div class="sub-card">
+          <h4>Alur Akun & Riwayat Pemain <span class="badge badge-blue">Gmail OAuth</span></h4>
+          <ul>
+            <li><strong>1-Klik Login saat Booking:</strong> Cek jadwal tetap publik tanpa login; pop-up <em>"Lanjutkan dengan Google"</em> muncul tepat saat pemain menekan tombol pesan lapangan.</li>
+            <li><strong>Input WA Sekali Saja:</strong> Profil terisi otomatis dari Gmail (<code>name</code>, <code>email</code>, <code>avatar</code>); nomor WhatsApp cukup diinput pada pesanan pertama.</li>
+            <li><strong>Penautan Walk-in:</strong> Transaksi kasir dengan nomor WA terdaftar otomatis ditautkan ke riwayat akun Gmail pemain.</li>
+            <li><strong>Dashboard Pemain:</strong> Berisi tab <em>Pesanan Aktif</em> (unggah bukti/lihat QRIS), <em>Riwayat Main</em> (beserta rincian nota POS), dan <em>Dompet Voucher</em>.</li>
+          </ul>
+        </div>
+        <div class="sub-card">
+          <h4>Program Diskon & Loyalitas Tenant <span class="badge badge-green">Retensi</span></h4>
+          <ul>
+            <li><strong>Kode Voucher & Promo Jam Sepi:</strong> Tenant membuat kode promo (misal <code>PAGI20</code> diskon 20% khusus <em>weekday</em> 08.00–14.00) dengan batas klaim per akun Gmail.</li>
+            <li><strong>Reward Kunjungan (Stamp / Loyalty):</strong> Potongan otomatis berbasis jumlah kunjungan lunas di GOR tersebut (misal main 5x, <em>booking</em> ke-6 diskon Rp15.000).</li>
+            <li><strong>CRM Mini Pelanggan Loyal:</strong> Daftar pemain dengan frekuensi main tertinggi di GOR tersebut untuk ditawarkan promo khusus atau konversi ke Member Rutin.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Court Screen -->
+    <section id="court-screen" class="card">
+      <div class="section-header">
+        <span class="section-num">04</span>
+        <h2>Halaman Screen Per Lapangan (Timer & Jeda Iklan Mitra)</h2>
+      </div>
+      <p>
+        Halaman khusus tampilan layar TV/Android TV/STB/Tablet di sisi lapangan yang diakses via URL bertoken tanpa login: <code>app.com/screen/{slug-gor}/{kode-lapangan}?token={device_token}</code>. Fitur ini memungkinkan pemilik GOR menjual slot iklan lokal untuk menutup biaya langganan SaaS.
+      </p>
+
+      <div class="screen-states">
+        <div class="screen-box active">
+          <span class="badge badge-dark">1. Active Mode (Main)</span>
+          <div class="timer-demo">01:24:18</div>
+          <p>Menampilkan Nama Lapangan, Nama Penyewa/Grup, Jam Sesi (19.00–21.00), dan <em>countdown</em> besar terbaca dari jarak 10–15 meter.</p>
+        </div>
+        <div class="screen-box ad">
+          <span class="badge badge-blue">2. Ad Break Mode</span>
+          <div class="timer-demo" style="font-size:16px; color:#c5f82a;">TOP BAR: SISA 01:15:00</div>
+          <p>Setiap X menit (misal 5 menit), tampilkan iklan mitra <em>full-screen</em> selama 10–15 detik sambil menyisakan <em>bar</em> tipis sisa waktu di atas.</p>
+        </div>
+        <div class="screen-box warn">
+          <span class="badge badge-yellow">3. Warning (5 Menit)</span>
+          <div class="timer-demo">00:04:59</div>
+          <p>Rotasi iklan dihentikan otomatis, warna layar/timer berubah kuning-oranye, dan berbunyi <em>chime</em> peringatan ringan.</p>
+        </div>
+        <div class="screen-box over">
+          <span class="badge badge-red">4. Time's Up / Idle</span>
+          <div class="timer-demo">WAKTU HABIS</div>
+          <p>Saat 00:00, layar merah + info penyewa berikutnya. Saat lapangan kosong, putar <em>slideshow</em> iklan penuh + QR Code <em>Booking</em>.</p>
+        </div>
+      </div>
+
+      <h3>Spesifikasi Teknis Screen TV</h3>
+      <ul>
+        <li><strong>Tahan Putus Koneksi:</strong> Sinkronisasi jadwal dan daftar iklan menggunakan <em>polling</em> ringan tiap 30–60 detik (atau SSE), sementara <em>countdown timer</em> berjalan lokal di browser klien agar tidak berhenti saat Wi-Fi GOR terputus sesaat.</li>
+        <li><strong>Pengaturan Fleksibel Tenant:</strong> Tenant dapat mengatur interval iklan (detik), durasi tampil iklan (detik), aktif/nonaktif suara <em>chime</em>, serta target lapangan tertentu untuk setiap materi iklan mitra (<em>banner</em> gambar pada Fase 1; video pada fase lanjutan).</li>
+      </ul>
+    </section>
+
+    <!-- 5. Pembayaran Hybrid -->
+    <section id="pembayaran" class="card">
+      <div class="section-header">
+        <span class="section-num">05</span>
+        <h2>Arsitektur Pembayaran Hybrid & Kepatuhan</h2>
+      </div>
+      <p>
+        Sistem memisahkan secara tegas dua arus dana: <strong>(1) Langganan SaaS</strong> (GOR → Platform, masuk ke akun PG milik Platform) dan <strong>(2) Sewa Lapangan</strong> (Pemain → GOR) menggunakan pendekatan <strong>Hybrid</strong> yang dapat diaktifkan sendiri oleh tenant.
+      </p>
+
+      <div class="grid-2">
+        <div class="sub-card">
+          <h4>Mode A: Manual + QRIS Statis <span class="badge badge-green">Aktif Instan</span></h4>
+          <ul>
+            <li><strong>Setup Tenant:</strong> Input rekening bank (Nama Bank, No. Rekening, Atas Nama) dan opsional unggah gambar <strong>QRIS Statis</strong> milik GOR sendiri. Tanpa proses KYC.</li>
+            <li><strong>Alur Pemain:</strong> Muncul instruksi transfer/QRIS + unggah bukti bayar di halaman pesanan (atau kirim ke WA admin).</li>
+            <li><strong>Proteksi Slot:</strong> Status berubah menjadi <em>Menunggu Konfirmasi</em> (<em>temporary hold</em> 15–30 menit) hingga admin GOR klik <em>Approve</em>.</li>
+            <li><strong>Walk-in:</strong> Kasir bebas mencatat pembayaran <strong>Tunai</strong> atau <strong>EDC/QRIS Kasir</strong>.</li>
+          </ul>
+        </div>
+        <div class="sub-card">
+          <h4>Mode B: QRIS Dinamis Otomatis <span class="badge badge-blue">Opsional via KYC</span></h4>
+          <ul>
+            <li><strong>Setup Tenant:</strong> Lengkapi rekening pencairan + dokumen KYC (KTP/NPWP) untuk pembuatan <em>Sub-Account</em> pada Payment Gateway berlisensi BI (misal Xendit XenPlatform / layanan split-payment sejenis).</li>
+            <li><strong>Alur Pemain:</strong> Sistem membuat QRIS dinamis sesuai nominal akhir (setelah potongan voucher jika ada) + <em>convenience fee</em> (Rp2.000–Rp3.000 dibebankan ke pemain agar GOR terima bersih 100%).</li>
+            <li><strong>Otomatisasi Penuh:</strong> <em>Webhook</em> PG otomatis mengubah status menjadi <strong>Lunas</strong> dan mengaktifkan jadwal pada <strong>Court Screen</strong>.</li>
+            <li><strong>Pencairan Dana:</strong> Dana terkumpul di saldo sub-akun tenant dan dicairkan otomatis (H+1) atau manual via tombol <em>Tarik Saldo</em>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout warning">
+        <div class="callout-title">Aturan Kepatuhan Hukum & Pajak (Wajib Dipatuhi)</div>
+        <p style="margin-bottom:0;">
+          Platform <strong>dilarang</strong> menampung dana sewa lapangan milik tenant di rekening bank pribadi/perusahaan Platform lalu mentransfernya manual. Hal ini berisiko mencampur omzet pajak dan melanggar regulasi Penyedia Jasa Pembayaran (PJP) Bank Indonesia. Mode QRIS Dinamis <strong>wajib</strong> menggunakan mekanisme resmi <em>Sub-Account / Split Payment</em> milik Payment Gateway berlisensi.
+        </p>
+      </div>
+    </section>
+
+    <!-- 6. Paket Langganan -->
+    <section id="langganan" class="card">
+      <div class="section-header">
+        <span class="section-num">06</span>
+        <h2>Model Langganan Tenant (Berbasis Jumlah Lapangan)</h2>
+      </div>
+      <p>
+        Penetapan harga berdasarkan kapasitas lapangan dirancang lebih murah dari tarif sewa 1 jam lapangan untuk meminimalkan hambatan adopsi (<em>low friction onboarding</em>).
+      </p>
+
+      <div class="grid-3">
+        <div class="pricing-card">
+          <div>
+            <span class="badge badge-gray">1 – 2 Lapangan</span>
+            <h4 style="margin-top:10px; font-size:18px;">Starter</h4>
+            <div class="price">Rp25.000 <span>/ bulan</span></div>
+            <p style="font-size:13px;">Cocok untuk GOR kecil atau lapangan komunitas.</p>
+            <ul style="font-size:13.5px; margin-top:14px;">
+              <li>Maks. <strong>2 lapangan aktif</strong></li>
+              <li>Maks. <strong>3 slot iklan</strong> mitra pada TV Screen</li>
+              <li><strong>1 akun</strong> admin/kasir</li>
+              <li>1-Screen Matrix &amp; Public Link</li>
+              <li>Pembayaran Manual + QRIS Statis</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="pricing-card featured">
+          <div>
+            <span class="badge badge-dark" style="background:var(--accent-volt); color:#0b1915;">3 – 5 Lapangan • Populer</span>
+            <h4 style="margin-top:10px; font-size:18px;">Growth</h4>
+            <div class="price">Rp50.000 <span>/ bulan</span></div>
+            <p style="font-size:13px;">Ideal untuk mayoritas GOR bulu tangkis komersial.</p>
+            <ul style="font-size:13.5px; margin-top:14px;">
+              <li>Maks. <strong>5 lapangan aktif</strong></li>
+              <li>Maks. <strong>10 slot iklan</strong> mitra pada TV Screen</li>
+              <li>Maks. <strong>3 akun</strong> staf/kasir</li>
+              <li><strong>POS Kantin (Open Bill)</strong> &amp; Voucher Diskon</li>
+              <li>Pembayaran Hybrid (Manual + QRIS PG)</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="pricing-card">
+          <div>
+            <span class="badge badge-blue">Di atas 5 Lapangan</span>
+            <h4 style="margin-top:10px; font-size:18px;">Pro</h4>
+            <div class="price">Rp120.000 <span>/ bulan</span></div>
+            <p style="font-size:13px;">Untuk GOR besar, sport center, dan multi-kasir.</p>
+            <ul style="font-size:13.5px; margin-top:14px;">
+              <li><strong>Unlimited</strong> lapangan aktif</li>
+              <li><strong>Unlimited</strong> slot iklan mitra</li>
+              <li><strong>Multi-kasir</strong> &amp; manajemen <em>shift</em></li>
+              <li><strong>CRM Mini, Loyalty &amp; Audit Log</strong> lengkap</li>
+              <li>Semua fitur Growth + prioritas dukungan</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout dark">
+        <div class="callout-title">Enforcement & Pengendalian Biaya Operasional</div>
+        <p>
+          <strong>1. Hard Limit:</strong> Jika tenant Starter mencoba menambah lapangan ke-3, sistem memblokir aksi dan mengarahkan langsung ke halaman <em>upgrade</em> paket via QRIS/VA.<br/>
+          <strong>2. Pengendalian Biaya WhatsApp:</strong> Paket dasar menggunakan tombol <code>wa.me</code> gratis (tanpa biaya server). Notifikasi WhatsApp API otomatis ditawarkan sebagai <em>add-on</em> berbayar terpisah agar margin paket Rp25.000 tidak tergerus.
+        </p>
+      </div>
+    </section>
+
+    <!-- 7. Skema Database -->
+    <section id="database" class="card">
+      <div class="section-header">
+        <span class="section-num">07</span>
+        <h2>Rancangan Skema Database Inti</h2>
+      </div>
+      <p>
+        Menggunakan database relasional (PostgreSQL/PostGIS atau MySQL 8+ dengan Spatial Index). Setiap tabel operasional tenant wajib memiliki kolom <code>tenant_id</code> terindeks untuk menjamin isolasi data antar-GOR, sementara tabel <code>players</code> bersifat global lintas platform.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nama Tabel</th>
+              <th>Kolom Utama</th>
+              <th>Fungsi</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>subscription_plans</code></td>
+              <td><code>id</code>, <code>name</code>, <code>max_courts</code> (NULL=unlimited), <code>max_ads</code>, <code>max_staff</code>, <code>has_pos</code>, <code>price_monthly</code></td>
+              <td>Master paket langganan &amp; batasan kuota sistem.</td>
+            </tr>
+            <tr>
+              <td><code>tenants</code></td>
+              <td><code>id</code>, <code>name</code>, <code>slug</code>, <code>address</code>, <code>city</code>, <code>latitude</code>, <code>longitude</code>, <code>subscription_plan_id</code>, <code>subscription_expires_at</code>, <code>is_active</code></td>
+              <td>Profil GOR, koordinat geolokasi, dan status langganan aktif.</td>
+            </tr>
+            <tr>
+              <td><code>players</code> <span class="badge badge-blue">Baru</span></td>
+              <td><code>id</code>, <code>google_id</code> (unique), <code>email</code> (unique), <code>name</code>, <code>phone_wa</code> (indexed), <code>avatar_url</code>, <code>created_at</code></td>
+              <td>Master akun global pemain hasil autentikasi Google OAuth (Gmail).</td>
+            </tr>
+            <tr>
+              <td><code>courts</code></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>name</code>, <code>code</code>, <code>floor_type</code> (vinyl/wood/cement), <code>status</code> (active/maintenance)</td>
+              <td>Daftar lapangan bulu tangkis per tenant.</td>
+            </tr>
+            <tr>
+              <td><code>pricing_rules</code></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>floor_type</code>, <code>day_type</code>, <code>start_time</code>, <code>end_time</code>, <code>customer_type</code>, <code>hourly_rate</code></td>
+              <td>Aturan tarif dinamis lintas hari, jam, lantai, dan tipe pemain.</td>
+            </tr>
+            <tr>
+              <td><code>recurring_schedules</code></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>court_id</code>, <code>player_id</code> (nullable), <code>customer_name</code>, <code>customer_phone</code>, <code>day_of_week</code>, <code>start_time</code>, <code>end_time</code>, <code>valid_until</code></td>
+              <td>Jadwal induk untuk member rutin bulanan.</td>
+            </tr>
+            <tr>
+              <td><code>bookings</code> <span class="badge badge-green">Update</span></td>
+              <td><code>id</code> (UUID), <code>tenant_id</code>, <code>court_id</code>, <code>player_id</code> (nullable u/ walk-in), <code>recurring_id</code>, <code>voucher_id</code>, <code>discount_amount</code>, <code>booking_type</code>, <code>start_at</code>, <code>end_at</code>, <code>total_amount</code>, <code>status</code>, <code>hold_expires_at</code></td>
+              <td>Transaksi jadwal lapangan, relasi riwayat pemain, potongan diskon, &amp; proteksi <em>temporary hold</em>.</td>
+            </tr>
+            <tr>
+              <td><code>tenant_vouchers</code> <span class="badge badge-blue">Baru</span></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>code</code>, <code>discount_type</code> (percent/fixed), <code>discount_value</code>, <code>min_hours</code>, <code>valid_days</code>, <code>valid_hours</code>, <code>max_usage_per_player</code>, <code>expires_at</code>, <code>is_active</code></td>
+              <td>Master program voucher &amp; promo jam sepi yang dibuat masing-masing GOR.</td>
+            </tr>
+            <tr>
+              <td><code>voucher_redemptions</code> <span class="badge badge-blue">Baru</span></td>
+              <td><code>id</code>, <code>voucher_id</code>, <code>player_id</code>, <code>booking_id</code>, <code>used_at</code></td>
+              <td>Log pemakaian voucher untuk mengunci batas klaim per akun Gmail.</td>
+            </tr>
+            <tr>
+              <td><code>open_bills</code> &amp; <code>pos_items</code></td>
+              <td><code>booking_id</code>, <code>item_id</code>, <code>qty</code>, <code>unit_price</code>, <code>subtotal</code> (terhubung ke master stok kantin)</td>
+              <td>Pencatatan gabung nota kantin (kok, minum, sewa raket, senar).</td>
+            </tr>
+            <tr>
+              <td><code>court_screens</code></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>court_id</code>, <code>device_token</code>, <code>ad_interval_sec</code>, <code>ad_duration_sec</code>, <code>sound_enabled</code></td>
+              <td>Konfigurasi &amp; autentikasi token perangkat TV per lapangan.</td>
+            </tr>
+            <tr>
+              <td><code>tenant_ads</code></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>partner_name</code>, <code>media_type</code> (image/video), <code>media_url</code>, <code>target_court_ids</code>, <code>start_date</code>, <code>end_date</code>, <code>is_active</code></td>
+              <td>Materi iklan mitra yang diputar pada jeda waktu layar TV.</td>
+            </tr>
+            <tr>
+              <td><code>tenant_payment_settings</code></td>
+              <td><code>tenant_id</code>, <code>manual_enabled</code>, <code>bank_accounts_json</code>, <code>static_qris_url</code>, <code>pg_enabled</code>, <code>pg_subaccount_id</code>, <code>kyc_status</code></td>
+              <td>Konfigurasi metode pembayaran Hybrid per tenant.</td>
+            </tr>
+            <tr>
+              <td><code>payments</code></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>booking_id</code>, <code>method</code> (cash/manual_transfer/static_qris/pg_qris), <code>amount</code>, <code>convenience_fee</code>, <code>status</code>, <code>proof_url</code>, <code>pg_ref_id</code>, <code>verified_by</code>, <code>paid_at</code></td>
+              <td>Riwayat pembayaran DP, pelunasan, maupun <em>split payment</em>.</td>
+            </tr>
+            <tr>
+              <td><code>tenant_payouts</code></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>bank_name</code>, <code>account_number</code>, <code>account_holder</code>, <code>amount</code>, <code>payout_fee</code>, <code>status</code>, <code>pg_payout_id</code></td>
+              <td>Pencairan dana hasil QRIS Dinamis ke rekening terdaftar GOR.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 8. UI/UX & Referensi Desain -->
+    <section id="desain" class="card">
+      <div class="section-header">
+        <span class="section-num">08</span>
+        <h2>Panduan UI/UX & Referensi Desain</h2>
+      </div>
+      <p>
+        Antarmuka mengadaptasi estetika template referensi <strong>Padelo — Padel Club &amp; Court Booking</strong>
+        (<a href="https://preview.themeforest.net/item/padelo-padel-club-court-booking-elementor-pro-template-kit/full_screen_preview/58999352" target="_blank" rel="noopener noreferrer" style="color:var(--accent-emerald-dark); font-weight:600;">ThemeForest Preview #58999352 ↗</a>): nuansa klub olahraga modern yang energik, kontras tinggi, tipografi geometris tegas, dan kartu modular bersih.
+      </p>
+
+      <div class="swatch-grid">
+        <div class="swatch">
+          <div class="swatch-color" style="background:#0b1915;"></div>
+          <div class="swatch-info"><strong>Deep Court Dark</strong><span>#0B1915</span></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#c5f82a;"></div>
+          <div class="swatch-info"><strong>Sport Volt Accent</strong><span>#C5F82A</span></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#10b981;"></div>
+          <div class="swatch-info"><strong>Available Emerald</strong><span>#10B981</span></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background:#f4f7f5;"></div>
+          <div class="swatch-info"><strong>Clean Surface</strong><span>#F4F7F5</span></div>
+        </div>
+      </div>
+
+      <ul>
+        <li><strong>Landing Page &amp; Portal Pemain (Mobile-First):</strong> Hero gelap dengan tombol CTA kontras tinggi (<em>Sport Volt</em>), bilah pencarian lokasi &amp; filter cepat <em>above the fold</em>, kartu daftar GOR dengan status <em>real-time</em>, serta tombol
