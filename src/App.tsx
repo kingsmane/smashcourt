@@ -1,35 +1,105 @@
-import React, { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, ChevronDown, Menu, X } from 'lucide-react';
 import { CashierMatrixWorkspace } from './components/CashierMatrixWorkspace';
 import { CourtTvScreen } from './components/CourtTvScreen';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
+import { GorOwnerLanding } from './components/GorOwnerLanding';
 import { OwnerAdminConsole } from './components/OwnerAdminConsole';
 import { PlayerPortal } from './components/PlayerPortal';
 import { PublicGorLanding } from './components/PublicGorLanding';
 import { setAuthToken } from './lib/api';
 import type { Player } from './types';
 
-type ActiveSection = 'landing' | 'cashier' | 'player' | 'screen' | 'owner';
+export type ActiveSection =
+  | 'landing'
+  | 'for-owners'
+  | 'cashier'
+  | 'player'
+  | 'screen'
+  | 'owner';
 
-const NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
-  { id: 'landing', label: 'Cari GOR' },
-  { id: 'cashier', label: 'Kasir Matrix' },
-  { id: 'player', label: 'Portal Pemain' },
-  { id: 'screen', label: 'Layar TV' },
-  { id: 'owner', label: 'Konsol Owner' },
+const PUBLIC_NAV_ITEMS: Array<{ id: ActiveSection; label: string }> = [
+  { id: 'landing', label: 'Cari Lapangan' },
+  { id: 'player', label: 'Pesanan Saya' },
+  { id: 'for-owners', label: 'Mitra GOR' },
 ];
 
+const WORKSPACE_ITEMS: Array<{
+  id: ActiveSection;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'cashier', label: 'Kasir Lapangan', desc: 'Jadwal 1-layar & POS Kantin' },
+  { id: 'screen', label: 'Layar TV Lapangan', desc: 'Timer & rotasi iklan mitra' },
+  { id: 'owner', label: 'Dasbor Pemilik', desc: 'Pengaturan GOR, KYC & Payout' },
+];
+
+function parseLocationRoute(): {
+  section: ActiveSection;
+  gorSlug: string | null;
+  tvTarget?: { slug: string; courtCode: string; token: string };
+} {
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(window.location.search);
+
+  if (pathname === '/') {
+    return { section: 'landing', gorSlug: null };
+  }
+  if (pathname === '/untuk-gor') {
+    return { section: 'for-owners', gorSlug: null };
+  }
+  if (pathname === '/cashier') {
+    return { section: 'cashier', gorSlug: null };
+  }
+  if (pathname === '/player') {
+    return { section: 'player', gorSlug: null };
+  }
+  if (pathname === '/owner') {
+    return { section: 'owner', gorSlug: null };
+  }
+
+  const screenMatch = pathname.match(/^\/screen\/([^/]+)\/([^/]+)$/);
+  if (screenMatch) {
+    return {
+      section: 'screen',
+      gorSlug: null,
+      tvTarget: {
+        slug: decodeURIComponent(screenMatch[1]),
+        courtCode: decodeURIComponent(screenMatch[2]),
+        token: params.get('token') || 'tv-senayan-l1-98f2a',
+      },
+    };
+  }
+  if (pathname === '/screen') {
+    return { section: 'screen', gorSlug: null };
+  }
+
+  // Zero-Friction Public GOR Link: app.com/{slug-gor}
+  const slugMatch = pathname.match(/^\/([a-z0-9-]+)$/i);
+  if (slugMatch) {
+    return { section: 'landing', gorSlug: slugMatch[1].toLowerCase() };
+  }
+
+  return { section: 'landing', gorSlug: null };
+}
+
 export default function App() {
-  const [section, setSection] = useState<ActiveSection>('landing');
+  const initialRoute = parseLocationRoute();
+  const [section, setSection] = useState<ActiveSection>(initialRoute.section);
+  const [activeGorSlug, setActiveGorSlug] = useState<string | null>(initialRoute.gorSlug);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [selectedTenantId, setSelectedTenantId] = useState<string>('t-senayan');
 
   // Screen TV deep link params
-  const [tvTarget, setTvTarget] = useState({
-    slug: 'gor-smash-senayan',
-    courtCode: 'L1',
-    token: 'tv-senayan-l1-98f2a',
-  });
+  const [tvTarget, setTvTarget] = useState(
+    initialRoute.tvTarget ?? {
+      slug: 'gor-smash-senayan',
+      courtCode: 'L1',
+      token: 'tv-senayan-l1-98f2a',
+    }
+  );
 
   // Google OAuth User State (Bearer token held strictly in JS memory)
   const [currentUser, setCurrentUser] = useState<Player | null>(null);
@@ -37,6 +107,35 @@ export default function App() {
   const [authReason, setAuthReason] = useState<string | undefined>(undefined);
   const [authCallback, setAuthCallback] = useState<((u: Player) => void) | null>(null);
   const [playerRefreshTick, setPlayerRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseLocationRoute();
+      setSection(parsed.section);
+      setActiveGorSlug(parsed.gorSlug);
+      if (parsed.tvTarget) {
+        setTvTarget(parsed.tvTarget);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (workspaceRef.current && !workspaceRef.current.contains(e.target as Node)) {
+        setWorkspaceMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const pushPath = (nextPath: string) => {
+    if (window.location.pathname + window.location.search !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+  };
 
   const openAuthModal = (reason?: string, onAuthed?: (u: Player) => void) => {
     setAuthReason(reason);
@@ -52,54 +151,97 @@ export default function App() {
     }
   };
 
+  const handleNavigate = (next: ActiveSection) => {
+    setSection(next);
+    setMobileMenuOpen(false);
+    setWorkspaceMenuOpen(false);
+    if (next === 'landing') {
+      setActiveGorSlug(null);
+      pushPath('/');
+    } else if (next === 'for-owners') {
+      setActiveGorSlug(null);
+      pushPath('/untuk-gor');
+    } else if (next === 'screen') {
+      pushPath(
+        `/screen/${encodeURIComponent(tvTarget.slug)}/${encodeURIComponent(
+          tvTarget.courtCode
+        )}?token=${encodeURIComponent(tvTarget.token)}`
+      );
+    } else {
+      pushPath(`/${next}`);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleOpenCourtScreen = (slug: string, courtCode: string, token: string) => {
     setTvTarget({ slug, courtCode, token });
     setSection('screen');
+    setWorkspaceMenuOpen(false);
+    pushPath(
+      `/screen/${encodeURIComponent(slug)}/${encodeURIComponent(
+        courtCode
+      )}?token=${encodeURIComponent(token)}`
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSelectTenantWorkspace = (tenantId: string) => {
     setSelectedTenantId(tenantId);
     setSection('cashier');
+    setWorkspaceMenuOpen(false);
+    pushPath('/cashier');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenOwnerUpgrade = (tenantId: string) => {
     setSelectedTenantId(tenantId);
     setSection('owner');
+    setWorkspaceMenuOpen(false);
+    pushPath('/owner');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  return (
-    <div className="flex min-h-screen flex-col bg-[#F4F7F5] text-slate-900">
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-[#1F3B32] bg-[#0B1915] text-white">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
-          {/* Zone 1: Single clean text wordmark */}
-          <button
-            type="button"
-            onClick={() => setSection('landing')}
-            className="shrink-0 whitespace-nowrap text-lg font-extrabold tracking-tight text-white transition-opacity hover:opacity-90"
-          >
-            SmashCourt
-          </button>
+  const handleGorSlugChange = (slug: string | null) => {
+    setActiveGorSlug(slug);
+    pushPath(slug ? `/${encodeURIComponent(slug)}` : '/');
+  };
 
-          {/* Zone 2: 5 single-line clean typography nav links */}
+  const isWorkspaceActive =
+    section === 'cashier' || section === 'screen' || section === 'owner';
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#FAFAFA] text-[#212120]">
+      {/* Racqon-Style Light Architectural Header */}
+      <header className="sticky top-0 z-40 border-b border-[#212120]/15 bg-[#FAFAFA]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-20 max-w-[1400px] items-stretch justify-between px-4 sm:px-6 lg:px-8">
+          {/* Zone 1: Signature Racqon Lime Brand Box */}
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={() => handleNavigate('landing')}
+              className="font-display inline-flex items-center gap-2 bg-[#E0FF4F] px-5 py-3 text-sm font-black uppercase tracking-tight text-[#212120] transition-colors hover:bg-[#212120] hover:text-[#E0FF4F]"
+            >
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-current" />
+              SMASHCOURT
+            </button>
+          </div>
+
+          {/* Zone 2: 3 Clear Public Navigation Links */}
           <nav
             aria-label="Navigasi Utama"
-            className="hidden items-center gap-6 md:flex"
+            className="hidden items-center gap-2 lg:flex"
           >
-            {NAV_ITEMS.map((item) => {
+            {PUBLIC_NAV_ITEMS.map((item) => {
               const active = section === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setSection(item.id)}
-                  className={`shrink-0 whitespace-nowrap border-b-2 py-1 text-sm font-semibold transition-colors ${
+                  onClick={() => handleNavigate(item.id)}
+                  className={`font-display px-4 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
                     active
-                      ? 'border-[#C5F82A] text-[#C5F82A]'
-                      : 'border-transparent text-slate-300 hover:border-slate-500 hover:text-white'
+                      ? 'bg-[#212120] text-[#E0FF4F]'
+                      : 'text-[#212120] hover:bg-[#EFF0EC]'
                   }`}
                 >
                   {item.label}
@@ -108,24 +250,86 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="flex shrink-0 items-center gap-2">
+          {/* Zone 3: Workspace Dropdown + Primary Google Auth Pill */}
+          <div className="flex items-center gap-2.5">
+            {/* Workspace / Demo Dropdown (Kasir, TV, Owner) */}
+            <div ref={workspaceRef} className="relative hidden sm:block">
+              <button
+                type="button"
+                onClick={() => setWorkspaceMenuOpen((v) => !v)}
+                className={`font-display inline-flex items-center gap-1.5 border px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                  isWorkspaceActive || workspaceMenuOpen
+                    ? 'border-[#212120] bg-[#212120] text-[#E0FF4F]'
+                    : 'border-[#212120]/25 bg-white text-[#212120] hover:border-[#212120] hover:bg-[#EFF0EC]'
+                }`}
+              >
+                <span>Demo Kelola GOR</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${
+                    workspaceMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {workspaceMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 border-2 border-[#212120] bg-white shadow-xl">
+                  <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-2 font-display text-[10px] font-bold uppercase tracking-widest text-[#4F4F4E]">
+                    Menu Operasional GOR
+                  </div>
+                  <div className="divide-y divide-[#212120]/10">
+                    {WORKSPACE_ITEMS.map((item) => {
+                      const active = section === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleNavigate(item.id)}
+                          className={`flex w-full flex-col px-4 py-3 text-left transition-colors ${
+                            active
+                              ? 'bg-[#212120] text-[#E0FF4F]'
+                              : 'text-[#212120] hover:bg-[#EFF0EC]'
+                          }`}
+                        >
+                          <span className="font-display text-[11px] font-bold uppercase tracking-wider">
+                            {item.label}
+                          </span>
+                          <span
+                            className={`mt-0.5 text-xs ${
+                              active ? 'text-[#C5C5C4]' : 'text-[#4F4F4E]'
+                            }`}
+                          >
+                            {item.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {currentUser ? (
               <button
                 type="button"
                 onClick={() => openAuthModal('Ganti akun Google atau keluar sesi.')}
-                className="max-w-[160px] shrink-0 truncate whitespace-nowrap rounded-lg bg-[#C5F82A] px-4 py-2 text-xs font-bold text-[#0B1915] transition-opacity hover:opacity-90"
+                className="font-display inline-flex max-w-[190px] items-center gap-2 rounded-full bg-[#212120] py-1.5 pr-1.5 pl-4 text-[11px] font-bold uppercase tracking-wide text-white transition-colors hover:bg-[#00434A]"
                 title={currentUser.email}
               >
-                {currentUser.name}
+                <span className="truncate">{currentUser.name}</span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#E0FF4F] text-[#212120]">
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => openAuthModal()}
-                className="shrink-0 whitespace-nowrap rounded-lg bg-[#C5F82A] px-4 py-2 text-xs font-bold text-[#0B1915] transition-opacity hover:opacity-90"
+                className="font-display inline-flex items-center gap-2.5 rounded-full bg-[#212120] py-1.5 pr-1.5 pl-5 text-[11px] font-bold uppercase tracking-wide text-white transition-colors hover:bg-[#00434A]"
               >
-                Masuk Google
+                <span>Login</span>
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E0FF4F] text-[#212120]">
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </span>
               </button>
             )}
 
@@ -133,7 +337,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Menu Navigasi"
-              className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white md:hidden"
+              className="flex h-10 w-10 items-center justify-center border border-[#212120]/20 text-[#212120] hover:bg-[#EFF0EC] lg:hidden"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -142,25 +346,43 @@ export default function App() {
 
         {/* Mobile Nav Drawer */}
         {mobileMenuOpen && (
-          <div className="border-t border-[#1F3B32] bg-[#0B1915] px-4 py-3 md:hidden">
+          <div className="border-t border-[#212120]/15 bg-[#EFF0EC] px-4 py-4 lg:hidden">
             <div className="flex flex-col gap-1">
-              {NAV_ITEMS.map((item) => (
+              {PUBLIC_NAV_ITEMS.map((item) => (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    setSection(item.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`rounded-lg px-3 py-2 text-left text-sm font-semibold ${
+                  onClick={() => handleNavigate(item.id)}
+                  className={`font-display px-4 py-3 text-left text-xs font-bold uppercase tracking-wider ${
                     section === item.id
-                      ? 'bg-[#132822] text-[#C5F82A]'
-                      : 'text-slate-300 hover:bg-white/5'
+                      ? 'bg-[#212120] text-[#E0FF4F]'
+                      : 'text-[#212120] hover:bg-white'
                   }`}
                 >
                   {item.label}
                 </button>
               ))}
+
+              <div className="mt-2 border-t border-[#212120]/15 pt-2">
+                <div className="px-4 py-1 font-display text-[10px] font-bold uppercase tracking-widest text-[#4F4F4E]">
+                  Demo Kelola GOR
+                </div>
+                {WORKSPACE_ITEMS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(item.id)}
+                    className={`font-display block w-full px-4 py-2.5 text-left text-xs font-bold uppercase tracking-wider ${
+                      section === item.id
+                        ? 'bg-[#212120] text-[#E0FF4F]'
+                        : 'text-[#212120] hover:bg-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
               {currentUser && (
                 <button
                   type="button"
@@ -169,7 +391,7 @@ export default function App() {
                     setCurrentUser(null);
                     setMobileMenuOpen(false);
                   }}
-                  className="mt-1 border-t border-white/10 px-3 pt-2 text-left text-xs font-semibold text-red-300"
+                  className="mt-2 border-t border-[#212120]/15 px-4 pt-3 text-left text-xs font-bold text-[#BC2D3B]"
                 >
                   Keluar ({currentUser.email})
                 </button>
@@ -187,6 +409,16 @@ export default function App() {
             onRequestAuth={openAuthModal}
             onBookingCreated={() => setPlayerRefreshTick((n) => n + 1)}
             onSelectTenantWorkspace={handleSelectTenantWorkspace}
+            onNavigateSection={handleNavigate}
+            initialSlug={activeGorSlug}
+            onSlugChange={handleGorSlugChange}
+          />
+        )}
+
+        {section === 'for-owners' && (
+          <GorOwnerLanding
+            onSelectTenantWorkspace={handleSelectTenantWorkspace}
+            onNavigateSection={handleNavigate}
           />
         )}
 
@@ -225,26 +457,69 @@ export default function App() {
         )}
       </main>
 
-      {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-xs text-slate-500 sm:px-6 lg:px-8">
-          <div className="font-semibold text-slate-700">
-            SmashCourt · Platform Operasional GOR Bulu Tangkis Multi-Tenant
+      {/* Racqon-Style Bold Editorial Dark Footer */}
+      <footer className="border-t border-[#212120] bg-[#212120] text-[#C5C5C4]">
+        <div className="mx-auto max-w-[1400px] px-4 py-14 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 gap-10 border-b border-white/15 pb-12 lg:grid-cols-12">
+            <div className="lg:col-span-6">
+              <div className="font-display inline-flex items-center gap-2 bg-[#E0FF4F] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#212120]">
+                SMASHCOURT · INDONESIA
+              </div>
+              <h2 className="font-display mt-5 text-3xl font-extrabold uppercase leading-tight text-white sm:text-4xl">
+                Stay Ahead On <span className="text-[#E0FF4F]">Every Court.</span>
+              </h2>
+              <p className="mt-3 max-w-md text-sm leading-relaxed text-[#BABAB8]">
+                Platform booking lapangan bulu tangkis real-time untuk pemain dan sistem operasional 1-layar untuk pemilik GOR modern.
+              </p>
+            </div>
+
+            <div className="lg:col-span-3">
+              <div className="font-display text-[11px] font-bold uppercase tracking-widest text-[#E0FF4F]">
+                Untuk Pemain
+              </div>
+              <ul className="mt-4 space-y-2.5 text-sm">
+                {PUBLIC_NAV_ITEMS.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate(item.id)}
+                      className="font-medium text-white/80 transition-colors hover:text-[#E0FF4F]"
+                    >
+                      {item.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="lg:col-span-3">
+              <div className="font-display text-[11px] font-bold uppercase tracking-widest text-[#E0FF4F]">
+                Demo Kelola GOR
+              </div>
+              <ul className="mt-4 space-y-2.5 text-sm">
+                {WORKSPACE_ITEMS.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate(item.id)}
+                      className="font-medium text-white/80 transition-colors hover:text-[#E0FF4F]"
+                    >
+                      {item.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-4">
-            {NAV_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setSection(item.id);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="transition-colors hover:text-slate-900"
-              >
-                {item.label}
-              </button>
-            ))}
+
+          {/* Oversized Racqon Wordmark Strip */}
+          <div className="mt-8 flex flex-wrap items-end justify-between gap-4">
+            <div className="font-display text-4xl font-black uppercase tracking-tighter text-white/10 sm:text-6xl lg:text-7xl select-none">
+              SMASHCOURT
+            </div>
+            <div className="font-display text-[11px] font-bold uppercase tracking-widest text-[#E0FF4F]">
+              PLAY · MANAGE · SCALE
+            </div>
           </div>
         </div>
       </footer>

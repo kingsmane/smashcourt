@@ -101,6 +101,10 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
   next();
 }
 
+const REQUIRE_STRICT_RBAC = process.env.REQUIRE_STRICT_RBAC === 'true';
+const PG_WEBHOOK_SECRET = process.env.PG_WEBHOOK_SECRET || 'dev-pg-webhook-secret';
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+
 function requireRoles(roles: UserRole[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
     if (!req.session || !roles.includes(req.session.role)) {
@@ -108,6 +112,67 @@ function requireRoles(roles: UserRole[]) {
       return;
     }
     next();
+  };
+}
+
+/**
+ * PRD §2 Multi-Tenant RBAC Guard:
+ * - Production (`REQUIRE_STRICT_RBAC=true`): strictly requires signed Bearer token,
+ *   role match, and tenantId isolation for owner/cashier roles.
+ * - Demo/Local mode: respects Bearer token if present; otherwise reads `X-Staff-Role`
+ *   header (defaulting to 'owner' for owner/cashier routes or 'super_admin' for super-admin)
+ *   while still actively rejecting unauthorized roles (e.g. Kasir accessing Owner bank/payout).
+ */
+function requireTenantRole(allowedRoles: UserRole[], defaultDemoRole: UserRole = 'owner') {
+  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+    optionalAuth(req, res, () => {
+      let effectiveRole: UserRole | null = req.session?.role ?? null;
+      const effectiveTenantId = req.session?.tenantId ?? null;
+
+      if (!effectiveRole) {
+        if (REQUIRE_STRICT_RBAC) {
+          res.status(401).json({
+            error: 'Autentikasi diperlukan untuk mengakses endpoint operasional ini.',
+          });
+          return;
+        }
+        const headerRole = String(req.headers['x-staff-role'] || '').trim() as UserRole;
+        if (
+          headerRole === 'player' ||
+          headerRole === 'cashier' ||
+          headerRole === 'owner' ||
+          headerRole === 'super_admin'
+        ) {
+          effectiveRole = headerRole;
+        } else {
+          effectiveRole = defaultDemoRole;
+        }
+      }
+
+      if (!allowedRoles.includes(effectiveRole)) {
+        res.status(403).json({
+          error: `Akses ditolak: peran "${effectiveRole}" tidak diizinkan untuk aksi ini (wajib: ${allowedRoles.join(' / ')}).`,
+        });
+        return;
+      }
+
+      // Strict tenant_id isolation when authenticated as owner or cashier
+      const paramTenantId = req.params.tenantId;
+      if (
+        REQUIRE_STRICT_RBAC &&
+        paramTenantId &&
+        (effectiveRole === 'owner' || effectiveRole === 'cashier') &&
+        effectiveTenantId &&
+        effectiveTenantId !== paramTenantId
+      ) {
+        res.status(403).json({
+          error: 'Isolasi multi-tenant: Anda tidak memiliki akses ke GOR lain.',
+        });
+        return;
+      }
+
+      next();
+    });
   };
 }
 
@@ -202,17 +267,56 @@ async function startServer() {
   });
 
   app.post('/api/auth/google', async (req: Request, res: Response) => {
-    const { email, name, phoneWa, roleOverride, tenantId } = req.body ?? {};
-    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    const { idToken, email, name, phoneWa, roleOverride, tenantId } = req.body ?? {};
+
+    let verifiedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    let verifiedName = typeof name === 'string' ? name.trim().slice(0, 80) : '';
+    let verifiedGoogleId = `google-${crypto.randomUUID().slice(0, 12)}`;
+    let verifiedAvatar = '';
+
+    // Production Google ID Token Verification (PRD §3.6)
+    if (typeof idToken === 'string' && idToken.trim().length > 20) {
+      try {
+        const gRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken.trim())}`
+        );
+        if (!gRes.ok) {
+          res.status(401).json({ error: 'Google ID Token tidak valid atau kedaluwarsa.' });
+          return;
+        }
+        const gData = (await gRes.json()) as {
+          email?: string;
+          email_verified?: string;
+          name?: string;
+          sub?: string;
+          picture?: string;
+          aud?: string;
+        };
+        if (GOOGLE_CLIENT_ID && gData.aud !== GOOGLE_CLIENT_ID) {
+          res.status(401).json({ error: 'Google Client ID tidak cocok.' });
+          return;
+        }
+        if (!gData.email || gData.email_verified !== 'true') {
+          res.status(401).json({ error: 'Email akun Google belum terverifikasi.' });
+          return;
+        }
+        verifiedEmail = gData.email.toLowerCase();
+        verifiedName = (gData.name || verifiedEmail.split('@')[0]).slice(0, 80);
+        verifiedGoogleId = gData.sub || verifiedGoogleId;
+        verifiedAvatar = gData.picture || '';
+      } catch {
+        res.status(502).json({ error: 'Gagal memverifikasi token ke Google OAuth.' });
+        return;
+      }
+    }
+
+    if (!verifiedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verifiedEmail)) {
       res.status(400).json({ error: 'Alamat email Google (Gmail) tidak valid.' });
       return;
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanName =
-      typeof name === 'string' && name.trim().length > 0
-        ? name.trim().slice(0, 80)
-        : cleanEmail.split('@')[0];
+    const cleanEmail = verifiedEmail;
+    const cleanName = verifiedName || cleanEmail.split('@')[0];
     const cleanPhone = typeof phoneWa === 'string' ? normalizePhone(phoneWa) : '';
 
     const state = dbEngine.getState();
@@ -220,19 +324,20 @@ async function startServer() {
 
     if (!user) {
       const allowedRole: UserRole =
-        roleOverride === 'owner' ||
-        roleOverride === 'cashier' ||
-        roleOverride === 'super_admin'
+        !REQUIRE_STRICT_RBAC &&
+        (roleOverride === 'owner' ||
+          roleOverride === 'cashier' ||
+          roleOverride === 'super_admin')
           ? roleOverride
           : 'player';
 
       user = {
         id: generateId('p'),
-        googleId: `google-${crypto.randomUUID().slice(0, 12)}`,
+        googleId: verifiedGoogleId,
         email: cleanEmail,
         name: cleanName,
         phoneWa: cleanPhone,
-        avatarUrl: '',
+        avatarUrl: verifiedAvatar,
         role: allowedRole,
         tenantId:
           allowedRole === 'owner' || allowedRole === 'cashier'
@@ -969,7 +1074,7 @@ async function startServer() {
   // 4. TENANT WORKSPACE: 1-SCREEN MATRIX, WALK-IN, RECURRING, POS OPEN BILL
   // =========================================================================
 
-  app.get('/api/tenants/:tenantId/workspace', (req: Request, res: Response) => {
+  app.get('/api/tenants/:tenantId/workspace', requireTenantRole(['cashier', 'owner', 'super_admin'], 'cashier'), (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
     if (!tenant) {
@@ -1069,7 +1174,7 @@ async function startServer() {
   });
 
   // Kasir 3-Click Booking Input (Regular / Member Recurring / Mabar Open Play)
-  app.post('/api/tenants/:tenantId/bookings', async (req: Request, res: Response) => {
+  app.post('/api/tenants/:tenantId/bookings', requireTenantRole(['cashier', 'owner', 'super_admin'], 'cashier'), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
     if (!tenant) {
@@ -1451,7 +1556,7 @@ async function startServer() {
   // =========================================================================
 
   // Add Court with SaaS Plan Hard Limit Enforcement (PRD §6)
-  app.post('/api/tenants/:tenantId/courts', async (req: Request, res: Response) => {
+  app.post('/api/tenants/:tenantId/courts', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
     if (!tenant) {
@@ -1512,7 +1617,7 @@ async function startServer() {
     res.status(201).json({ court });
   });
 
-  app.patch('/api/tenants/:tenantId/courts/:courtId', async (req: Request, res: Response) => {
+  app.patch('/api/tenants/:tenantId/courts/:courtId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const court = state.courts.find(
       (c) => c.id === req.params.courtId && c.tenantId === req.params.tenantId
@@ -1533,7 +1638,7 @@ async function startServer() {
   });
 
   // Self-Service SaaS Plan Upgrade
-  app.post('/api/tenants/:tenantId/upgrade', async (req: Request, res: Response) => {
+  app.post('/api/tenants/:tenantId/upgrade', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
     const plan = state.plans.find((p) => p.id === req.body?.planId);
@@ -1558,7 +1663,7 @@ async function startServer() {
   });
 
   // Create Tenant Voucher
-  app.post('/api/tenants/:tenantId/vouchers', async (req: Request, res: Response) => {
+  app.post('/api/tenants/:tenantId/vouchers', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
     if (!tenant) {
@@ -1616,7 +1721,7 @@ async function startServer() {
   });
 
   // Create Tenant Partner Ad for Court TV Screen (with Plan Hard Limit!)
-  app.post('/api/tenants/:tenantId/ads', async (req: Request, res: Response) => {
+  app.post('/api/tenants/:tenantId/ads', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
     if (!tenant) {
@@ -1658,7 +1763,7 @@ async function startServer() {
   });
 
   // Update Court Screen settings or Revoke Device Token
-  app.patch('/api/tenants/:tenantId/screens/:screenId', async (req: Request, res: Response) => {
+  app.patch('/api/tenants/:tenantId/screens/:screenId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const screen = state.courtScreens.find(
       (s) => s.id === req.params.screenId && s.tenantId === req.params.tenantId
@@ -1692,7 +1797,7 @@ async function startServer() {
   });
 
   // Update Hybrid Payment Settings / Submit KYC for QRIS Dinamis Sub-Account
-  app.patch('/api/tenants/:tenantId/payment-settings', async (req: Request, res: Response) => {
+  app.patch('/api/tenants/:tenantId/payment-settings', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const ps = state.paymentSettings.find((p) => p.tenantId === req.params.tenantId);
     if (!ps) {
@@ -1729,7 +1834,7 @@ async function startServer() {
   });
 
   // Request Payout (Tarik Saldo Sub-Account QRIS Dinamis)
-  app.post('/api/tenants/:tenantId/payouts', async (req: Request, res: Response) => {
+  app.post('/api/tenants/:tenantId/payouts', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const ps = state.paymentSettings.find((p) => p.tenantId === req.params.tenantId);
     if (!ps || !ps.pgEnabled) {
@@ -1905,10 +2010,10 @@ async function startServer() {
       return;
     }
     const screen = state.courtScreens.find((s) => s.courtId === court.id);
-    const providedToken = String(req.query.token || '');
-    if (!screen || (providedToken && providedToken !== screen.deviceToken)) {
+    const providedToken = String(req.query.token || '').trim();
+    if (!screen || !providedToken || providedToken !== screen.deviceToken) {
       res.status(403).json({
-        error: 'Token perangkat Screen TV tidak valid atau telah dicabut oleh Owner GOR.',
+        error: 'Token perangkat Screen TV wajib valid dan tidak dicabut oleh Owner GOR.',
       });
       return;
     }
@@ -1971,10 +2076,80 @@ async function startServer() {
   });
 
   // =========================================================================
+  // 6B. PAYMENT GATEWAY WEBHOOK (PRD §5 Mode B: QRIS Dinamis Sub-Account)
+  // =========================================================================
+
+  app.post('/api/webhooks/pg/qris', async (req: Request, res: Response) => {
+    const callbackToken = String(req.headers['x-callback-token'] || '');
+    if (!callbackToken || callbackToken !== PG_WEBHOOK_SECRET) {
+      res.status(401).json({ error: 'Invalid PG webhook callback token.' });
+      return;
+    }
+
+    const { bookingId, externalId, status, paidAmount, pgReference } = req.body ?? {};
+    const targetId = String(bookingId || externalId || '').trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'bookingId atau externalId wajib diisi.' });
+      return;
+    }
+
+    const state = dbEngine.getState();
+    const booking = state.bookings.find((b) => b.id === targetId);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking tidak ditemukan.' });
+      return;
+    }
+
+    const normalizedStatus = String(status || 'PAID').toUpperCase();
+    if (normalizedStatus === 'PAID' || normalizedStatus === 'SETTLED') {
+      if (booking.status !== 'paid') {
+        const ps = state.paymentSettings.find((p) => p.tenantId === booking.tenantId);
+        const amount = Number(paidAmount) || booking.totalAmount;
+        const netToGor = Math.max(0, amount - (ps?.convenienceFee ?? 0));
+
+        booking.status = 'paid';
+        booking.paidAmount = booking.totalAmount;
+        booking.holdExpiresAt = null;
+
+        if (ps) {
+          ps.pgBalance += netToGor;
+        }
+
+        state.payments.unshift({
+          id: generateId('pay'),
+          tenantId: booking.tenantId,
+          bookingId: booking.id,
+          amount,
+          convenienceFee: ps?.convenienceFee ?? 0,
+          method: 'pg_qris',
+          status: 'verified',
+          proofUrl: null,
+          pgRefId: String(pgReference || `PG-WH-${Date.now()}`),
+          verifiedBy: 'PG Webhook (Auto)',
+          paidAt: new Date().toISOString(),
+        });
+
+        addAudit(
+          booking.tenantId,
+          'PG Webhook',
+          'super_admin',
+          'PG_QRIS_WEBHOOK_SETTLED',
+          `QRIS Dinamis lunas otomatis Rp${amount.toLocaleString('id-ID')} (bersih ke GOR Rp${netToGor.toLocaleString('id-ID')})`
+        );
+        await dbEngine.commit();
+      }
+      res.json({ ok: true, bookingId: booking.id, status: booking.status });
+      return;
+    }
+
+    res.json({ ok: true, ignoredStatus: normalizedStatus });
+  });
+
+  // =========================================================================
   // 7. SUPER ADMIN PLATFORM (Multi-Tenant Overview & KYC Verification)
   // =========================================================================
 
-  app.get('/api/super-admin/overview', (_req: Request, res: Response) => {
+  app.get('/api/super-admin/overview', requireTenantRole(['super_admin'], 'super_admin'), (_req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenantSummaries = state.tenants.map((t) => {
       const plan = state.plans.find((p) => p.id === t.subscriptionPlanId)!;
@@ -2009,7 +2184,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/super-admin/tenants/:tenantId/verify-kyc', async (req: Request, res: Response) => {
+  app.post('/api/super-admin/tenants/:tenantId/verify-kyc', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const ps = state.paymentSettings.find((p) => p.tenantId === req.params.tenantId);
     if (!ps) {

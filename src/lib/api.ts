@@ -16,6 +16,7 @@ import type {
 
 // Keep auth token strictly in JS memory (never localStorage/sessionStorage)
 let inMemoryToken: string | null = null;
+let activeStaffRole: UserRole | null = null;
 
 export function setAuthToken(token: string | null) {
   inMemoryToken = token;
@@ -25,6 +26,14 @@ export function getAuthToken(): string | null {
   return inMemoryToken;
 }
 
+export function setActiveStaffRole(role: UserRole | null) {
+  activeStaffRole = role;
+}
+
+export function getActiveStaffRole(): UserRole | null {
+  return activeStaffRole;
+}
+
 async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -32,6 +41,9 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
   };
   if (inMemoryToken) {
     headers.Authorization = `Bearer ${inMemoryToken}`;
+  }
+  if (activeStaffRole) {
+    headers['X-Staff-Role'] = activeStaffRole;
   }
 
   const res = await fetch(url, { ...options, headers });

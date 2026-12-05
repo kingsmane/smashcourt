@@ -212,77 +212,154 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
   if (!workspace || !superOverview) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-        <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white" />
+        <div className="h-80 animate-pulse rounded-none border border-[#212120]/15 bg-white" />
       </div>
     );
   }
 
+  const navMenu: Array<{
+    id: ConsoleTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: string;
+  }> = [
+    { id: 'courts', label: 'Lapangan & Paket', icon: Building2 },
+    { id: 'payments', label: 'Pembayaran & Payout', icon: CreditCard },
+    { id: 'ads', label: 'Iklan Mitra & TV', icon: MonitorPlay },
+    { id: 'crm_vouchers', label: 'Voucher, CRM & Log', icon: Tag },
+    {
+      id: 'super_admin',
+      label: 'Super Admin',
+      icon: ShieldCheck,
+      badge:
+        superOverview.stats.pendingKycCount > 0
+          ? `${superOverview.stats.pendingKycCount} KYC`
+          : undefined,
+    },
+  ];
+
+  const activeNav = navMenu.find((m) => m.id === tab)!;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
-      {/* Header & Tenant Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Konsol Owner GOR & Super Admin
-          </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Isolasi data ketat per tenant · Kuota lapangan & iklan dikendalikan otomatis oleh paket langganan
-          </p>
-        </div>
+    <div className="min-h-[calc(100vh-80px)] bg-[#EFF0EC]">
+      <div className="mx-auto flex max-w-[1440px] flex-col lg:flex-row">
+        {/* Real App Left Sidebar */}
+        <aside className="w-full shrink-0 border-b border-[#212120] bg-[#212120] text-white lg:min-h-[calc(100vh-80px)] lg:w-72 lg:border-r lg:border-b-0">
+          <div className="border-b border-white/15 p-5">
+            <span className="bg-[#E0FF4F] px-2.5 py-1 font-display text-xs font-black uppercase tracking-widest text-[#212120]">
+              DASBOR PEMILIK
+            </span>
+            <label className="mt-4 block text-xs font-medium text-[#C5C5C4]">
+              GOR Aktif
+            </label>
+            <select
+              value={selectedTenantId}
+              onChange={(e) => onSelectTenantId(e.target.value)}
+              aria-label="Pilih Tenant GOR"
+              className="mt-1.5 w-full border border-white/25 bg-[#282827] px-3 py-2.5 text-sm font-semibold text-white focus:border-[#E0FF4F] focus:outline-none"
+            >
+              {tenants.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.planName})
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="flex items-center gap-2">
-          <Building2 className="h-4 w-4 text-slate-400" />
-          <select
-            value={selectedTenantId}
-            onChange={(e) => onSelectTenantId(e.target.value)}
-            aria-label="Pilih Tenant GOR"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
-          >
-            {tenants.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} — Paket {t.planName}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+          <nav className="p-3" aria-label="Menu Dasbor Pemilik">
+            <div className="space-y-1">
+              {navMenu.map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={`flex w-full items-center justify-between px-3.5 py-3 text-left text-sm font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#E0FF4F] text-[#212120]'
+                        : 'text-[#E3E4DF] hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.badge && (
+                      <span
+                        className={`px-2 py-0.5 text-xs font-bold ${
+                          active
+                            ? 'bg-[#212120] text-[#E0FF4F]'
+                            : 'bg-amber-400 text-[#212120]'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
 
-      {/* Segmented Navigation Tabs */}
-      <div className="mt-5 flex flex-wrap items-center gap-1 rounded-xl bg-slate-200/70 p-1">
-        {[
-          { id: 'courts', label: 'Lapangan & Langganan' },
-          { id: 'payments', label: 'Pembayaran Hybrid & Payout' },
-          { id: 'ads', label: 'Iklan Mitra & TV Screen' },
-          { id: 'crm_vouchers', label: 'Voucher, CRM & Audit Log' },
-          {
-            id: 'super_admin',
-            label: `Super Admin Platform (${superOverview.stats.pendingKycCount} KYC)`,
-          },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id as ConsoleTab)}
-            className={`whitespace-nowrap rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
-              tab === t.id
-                ? 'bg-[#0B1915] text-[#C5F82A]'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+          {/* Plan Quota Summary Widget */}
+          <div className="m-3 border border-white/15 bg-[#282827] p-4">
+            <div className="text-xs font-medium text-[#C5C5C4]">Paket Langganan</div>
+            <div className="mt-1 flex items-baseline justify-between">
+              <span className="font-display text-base font-extrabold uppercase text-[#E0FF4F]">
+                {workspace.plan.name}
+              </span>
+              <span className="text-xs font-semibold text-white">
+                {formatRp(workspace.plan.priceMonthly)}/bln
+              </span>
+            </div>
+            <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3 text-xs text-[#C5C5C4]">
+              <div className="flex justify-between">
+                <span>Lapangan Aktif</span>
+                <strong className="text-white">
+                  {workspace.courts.filter((c) => c.status === 'active').length} /{' '}
+                  {workspace.plan.maxCourts ?? '∞'}
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span>Slot Iklan TV</span>
+                <strong className="text-white">
+                  {workspace.ads.length} / {workspace.plan.maxAds ?? '∞'}
+                </strong>
+              </div>
+            </div>
+          </div>
+        </aside>
 
-      {message && (
-        <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900">
-          {message}
-        </div>
-      )}
+        {/* Main Dashboard Workspace */}
+        <div className="flex-1 p-5 sm:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#212120]/15 pb-5">
+            <div>
+              <h1 className="font-display text-xl font-extrabold uppercase tracking-tight text-[#212120] sm:text-2xl">
+                {activeNav.label}
+              </h1>
+              <p className="mt-1 text-sm text-[#4F4F4E]">
+                {workspace.tenant.name} · {workspace.tenant.city} · Isolasi data per tenant
+              </p>
+            </div>
+            <div className="flex items-center gap-3 border border-[#212120]/15 bg-white px-4 py-2.5 shadow-xs">
+              <span className="text-xs font-medium text-[#4F4F4E]">Saldo QRIS Siap Tarik:</span>
+              <span className="font-sans text-base font-extrabold tabular-nums text-[#00434A]">
+                {formatRp(workspace.paymentSettings.pgBalance)}
+              </span>
+            </div>
+          </div>
+
+          {message && (
+            <div className="mt-4 border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-950 shadow-xs">
+              {message}
+            </div>
+          )}
 
       {/* Hard Limit Enforcement Upgrade Banner (PRD §6) */}
       {limitAlert && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-none border border-amber-300 bg-amber-50 p-4">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
             <div>
@@ -297,7 +374,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               <button
                 type="button"
                 onClick={() => handleUpgrade('growth')}
-                className="whitespace-nowrap rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-bold text-[#C5F82A]"
+                className="whitespace-nowrap rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
               >
                 Upgrade Growth (Rp50.000/bln)
               </button>
@@ -305,7 +382,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
             <button
               type="button"
               onClick={() => handleUpgrade('pro')}
-              className="whitespace-nowrap rounded-lg border border-[#0B1915] bg-white px-4 py-2 text-xs font-bold text-[#0B1915]"
+              className="whitespace-nowrap rounded-none border border-[#212120] bg-white px-4 py-2 text-xs font-bold text-[#212120]"
             >
               Upgrade Pro (Rp120.000/bln)
             </button>
@@ -317,13 +394,13 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       {tab === 'courts' && (
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-5">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-[#212120]">
                   Daftar Lapangan ({workspace.courts.filter((c) => c.status === 'active').length} /{' '}
                   {workspace.plan.maxCourts === null ? '∞' : workspace.plan.maxCourts} aktif)
                 </h2>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-[#4F4F4E]">
                   Paket {workspace.plan.name}
                 </span>
               </div>
@@ -335,13 +412,13 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                     className="flex flex-wrap items-center justify-between gap-3 py-3"
                   >
                     <div>
-                      <div className="text-sm font-bold text-slate-900">
+                      <div className="text-sm font-bold text-[#212120]">
                         {c.name}{' '}
-                        <span className="font-mono text-xs font-normal text-slate-500">
+                        <span className="font-sans text-xs font-normal text-[#4F4F4E]">
                           ({c.code})
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-[#4F4F4E]">
                         {floorTypeLabel(c.floorType)} · Status:{' '}
                         <strong
                           className={
@@ -362,7 +439,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                         });
                         await loadAll();
                       }}
-                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      className="rounded-none border border-[#212120]/25 px-3 py-1.5 text-xs font-semibold text-[#212120] hover:bg-[#FAFAFA]"
                     >
                       {c.status === 'active' ? 'Set Perbaikan' : 'Aktifkan'}
                     </button>
@@ -373,10 +450,10 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               {/* Add Court Form (triggers Hard Limit on Starter with 2 courts!) */}
               <form
                 onSubmit={handleAddCourt}
-                className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-200 pt-4"
+                className="mt-4 flex flex-wrap items-end gap-2 border-t border-[#212120]/15 pt-4"
               >
                 <div className="flex-1 min-w-[160px]">
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-[#212120]">
                     Nama Lapangan Baru
                   </label>
                   <input
@@ -384,11 +461,11 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                     value={newCourtName}
                     onChange={(e) => setNewCourtName(e.target.value)}
                     placeholder={`Lapangan ${workspace.courts.length + 1}`}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-[#212120]">
                     Jenis Lantai
                   </label>
                   <select
@@ -396,7 +473,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                     onChange={(e) =>
                       setNewCourtFloor(e.target.value as 'vinyl' | 'wood' | 'cement')
                     }
-                    className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                    className="mt-1 rounded-none border border-[#212120]/25 bg-white px-3 py-2 text-xs"
                   >
                     <option value="vinyl">Karpet Vinyl</option>
                     <option value="wood">Lantai Kayu</option>
@@ -405,7 +482,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 </div>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-bold text-[#C5F82A]"
+                  className="inline-flex items-center gap-1.5 rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Tambah Lapangan
@@ -416,12 +493,12 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
 
           {/* Subscription Plan Self-Service Upgrade */}
           <div className="lg:col-span-5">
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 className="text-base font-bold text-slate-900">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-5">
+              <h2 className="text-base font-bold text-[#212120]">
                 Status Langganan SaaS
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Aktif hingga <span className="font-mono">{workspace.tenant.subscriptionExpiresAt}</span>
+              <p className="mt-1 text-xs text-[#4F4F4E]">
+                Aktif hingga <span className="font-display">{workspace.tenant.subscriptionExpiresAt}</span>
               </p>
 
               <div className="mt-4 space-y-3">
@@ -430,34 +507,34 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                   return (
                     <div
                       key={plan.id}
-                      className={`flex items-center justify-between gap-3 rounded-xl border p-4 ${
+                      className={`flex items-center justify-between gap-3 rounded-none border p-4 ${
                         isCurrent
-                          ? 'border-[#0B1915] bg-[#0B1915] text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-900'
+                          ? 'border-[#212120] bg-[#212120] text-white'
+                          : 'border-[#212120]/15 bg-[#FAFAFA] text-[#212120]'
                       }`}
                     >
                       <div>
                         <div className="text-sm font-extrabold">
                           {plan.name}{' '}
-                          <span className="font-mono font-semibold tabular-nums">
+                          <span className="font-sans font-semibold tabular-nums">
                             · {formatRp(plan.priceMonthly)}/bln
                           </span>
                         </div>
                         <div
                           className={`mt-0.5 text-xs ${
-                            isCurrent ? 'text-slate-300' : 'text-slate-500'
+                            isCurrent ? 'text-slate-300' : 'text-[#4F4F4E]'
                           }`}
                         >
                           Maks. {plan.maxCourts ?? 'Unlimited'} lapangan · {plan.maxAds ?? 'Unlimited'} iklan TV
                         </div>
                       </div>
                       {isCurrent ? (
-                        <span className="text-xs font-bold text-[#C5F82A]">Aktif</span>
+                        <span className="text-xs font-bold text-[#E0FF4F]">Aktif</span>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleUpgrade(plan.id)}
-                          className="shrink-0 rounded-lg bg-[#0B1915] px-3 py-1.5 text-xs font-bold text-[#C5F82A]"
+                          className="shrink-0 rounded-none bg-[#212120] px-3 py-1.5 text-xs font-bold text-[#E0FF4F]"
                         >
                           Pilih Paket
                         </button>
@@ -475,52 +552,52 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       {tab === 'payments' && (
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Mode A: Manual + Static QRIS */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6">
+          <div className="rounded-none border border-[#212120]/15 bg-white p-5 lg:col-span-6">
             <div className="text-xs font-semibold text-emerald-700">
               Mode A · Aktif Instan Tanpa KYC
             </div>
-            <h2 className="mt-1 text-base font-bold text-slate-900">
+            <h2 className="mt-1 text-base font-bold text-[#212120]">
               Transfer Bank Manual & QRIS Statis GOR
             </h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-[#4F4F4E]">
               Dana langsung masuk ke rekening GOR Anda dengan Rp0 potongan gateway. Kasir cukup klik Approve pada matriks.
             </p>
 
             <form onSubmit={handleSaveBank} className="mt-4 space-y-3">
               <div>
-                <label className="text-xs font-semibold text-slate-700">Nama Bank</label>
+                <label className="text-xs font-semibold text-[#212120]">Nama Bank</label>
                 <input
                   type="text"
                   value={bankForm.bankName}
                   onChange={(e) => setBankForm({ ...bankForm, bankName: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-700">Nomor Rekening</label>
+                <label className="text-xs font-semibold text-[#212120]">Nomor Rekening</label>
                 <input
                   type="text"
                   value={bankForm.accountNumber}
                   onChange={(e) =>
                     setBankForm({ ...bankForm, accountNumber: e.target.value })
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+                  className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-sm"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-700">Atas Nama</label>
+                <label className="text-xs font-semibold text-[#212120]">Atas Nama</label>
                 <input
                   type="text"
                   value={bankForm.accountHolder}
                   onChange={(e) =>
                     setBankForm({ ...bankForm, accountHolder: e.target.value })
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 text-sm"
                 />
               </div>
               <button
                 type="submit"
-                className="rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-bold text-[#C5F82A]"
+                className="rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
               >
                 Simpan Rekening GOR
               </button>
@@ -528,31 +605,31 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
           </div>
 
           {/* Mode B: Dynamic QRIS Sub-Account & Payouts */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6">
+          <div className="rounded-none border border-[#212120]/15 bg-white p-5 lg:col-span-6">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-blue-700">
                   Mode B · Sub-Account Payment Gateway Berlisensi BI
                 </div>
-                <h2 className="mt-1 text-base font-bold text-slate-900">
+                <h2 className="mt-1 text-base font-bold text-[#212120]">
                   QRIS Dinamis Otomatis & Pencairan Dana
                 </h2>
               </div>
-              <span className="font-mono text-xs font-bold text-slate-600">
+              <span className="font-sans text-xs font-bold text-[#4F4F4E]">
                 KYC: {workspace.paymentSettings.kycStatus}
               </span>
             </div>
 
             {workspace.paymentSettings.kycStatus !== 'verified' ? (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs text-slate-600">
+              <div className="mt-4 rounded-none border border-[#212120]/15 bg-[#FAFAFA] p-4">
+                <p className="text-xs text-[#4F4F4E]">
                   Untuk mengaktifkan verifikasi otomatis QRIS Dinamis tanpa mencampur dana platform (sesuai regulasi PJP Bank Indonesia), ajukan aktivasi Sub-Account dengan KTP/NPWP pemilik GOR.
                 </p>
                 <button
                   type="button"
                   disabled={workspace.paymentSettings.kycStatus === 'pending'}
                   onClick={handleSubmitKyc}
-                  className="mt-3 rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-bold text-[#C5F82A] disabled:opacity-50"
+                  className="mt-3 rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F] disabled:opacity-50"
                 >
                   {workspace.paymentSettings.kycStatus === 'pending'
                     ? 'Menunggu Verifikasi Super Admin...'
@@ -561,11 +638,11 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               </div>
             ) : (
               <div className="mt-4 space-y-4">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                <div className="rounded-none border border-emerald-200 bg-emerald-50 p-4">
                   <div className="text-xs font-semibold text-emerald-800">
                     Saldo Sub-Account ({workspace.paymentSettings.pgSubaccountId})
                   </div>
-                  <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-emerald-950">
+                  <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-emerald-950">
                     {formatRp(workspace.paymentSettings.pgBalance)}
                   </div>
                   <div className="mt-1 text-xs text-emerald-800">
@@ -577,7 +654,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
 
                 <form onSubmit={handlePayout} className="flex items-end gap-2">
                   <div className="flex-1">
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-[#212120]">
                       Nominal Tarik Saldo ke Rekening Terdaftar
                     </label>
                     <input
@@ -586,12 +663,12 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                       step={50000}
                       value={payoutAmount}
                       onChange={(e) => setPayoutAmount(Number(e.target.value) || 0)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm tabular-nums"
+                      className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-sm tabular-nums"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1915] px-4 py-2.5 text-xs font-bold text-[#C5F82A]"
+                    className="inline-flex items-center gap-1.5 rounded-none bg-[#212120] px-4 py-2.5 text-xs font-bold text-[#E0FF4F]"
                   >
                     <CreditCard className="h-4 w-4" />
                     Tarik Saldo
@@ -599,8 +676,8 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 </form>
 
                 {workspace.payouts.length > 0 && (
-                  <div className="border-t border-slate-200 pt-3">
-                    <div className="text-xs font-bold text-slate-700">
+                  <div className="border-t border-[#212120]/15 pt-3">
+                    <div className="text-xs font-bold text-[#212120]">
                       Riwayat Pencairan Dana
                     </div>
                     <div className="mt-2 divide-y divide-slate-100 text-xs">
@@ -610,14 +687,14 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                           className="flex items-center justify-between py-2"
                         >
                           <div>
-                            <div className="font-semibold text-slate-900">
+                            <div className="font-semibold text-[#212120]">
                               {po.bankName} {po.accountNumber}
                             </div>
-                            <div className="font-mono text-[11px] text-slate-500">
+                            <div className="font-display text-xs text-[#4F4F4E]">
                               {po.pgPayoutId}
                             </div>
                           </div>
-                          <div className="text-right font-mono font-bold tabular-nums text-emerald-700">
+                          <div className="text-right font-sans font-bold tabular-nums text-emerald-700">
                             {formatRp(po.amount)}
                           </div>
                         </div>
@@ -635,35 +712,35 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       {tab === 'ads' && (
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-6">
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-5">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-[#212120]">
                   Slot Iklan Mitra TV ({workspace.ads.length} /{' '}
                   {workspace.plan.maxAds === null ? '∞' : workspace.plan.maxAds})
                 </h2>
-                <span className="text-xs text-slate-500">Monetisasi GOR</span>
+                <span className="text-xs text-[#4F4F4E]">Monetisasi GOR</span>
               </div>
 
               <div className="mt-4 space-y-3">
                 {workspace.ads.map((ad) => (
                   <div
                     key={ad.id}
-                    className="flex items-center gap-3 rounded-xl border border-slate-200 p-3"
+                    className="flex items-center gap-3 rounded-none border border-[#212120]/15 p-3"
                   >
                     <img
                       src={ad.mediaUrl}
                       alt={ad.partnerName}
                       referrerPolicy="no-referrer"
-                      className="h-14 w-24 shrink-0 rounded-lg object-cover"
+                      className="h-14 w-24 shrink-0 rounded-none object-cover"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-emerald-700">
                         {ad.partnerName}
                       </div>
-                      <div className="truncate text-sm font-bold text-slate-900">
+                      <div className="truncate text-sm font-bold text-[#212120]">
                         {ad.headline}
                       </div>
-                      <div className="truncate text-xs text-slate-500">
+                      <div className="truncate text-xs text-[#4F4F4E]">
                         {ad.subtext}
                       </div>
                     </div>
@@ -673,9 +750,9 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
 
               <form
                 onSubmit={handleCreateAd}
-                className="mt-4 space-y-2.5 border-t border-slate-200 pt-4"
+                className="mt-4 space-y-2.5 border-t border-[#212120]/15 pt-4"
               >
-                <div className="text-xs font-bold text-slate-900">
+                <div className="text-xs font-bold text-[#212120]">
                   Tambah Materi Iklan Mitra Baru
                 </div>
                 <input
@@ -686,7 +763,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                   onChange={(e) =>
                     setAdForm({ ...adForm, partnerName: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  className="w-full rounded-none border border-[#212120]/25 px-3 py-2 text-xs"
                 />
                 <input
                   type="text"
@@ -696,7 +773,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                   onChange={(e) =>
                     setAdForm({ ...adForm, headline: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  className="w-full rounded-none border border-[#212120]/25 px-3 py-2 text-xs"
                 />
                 <input
                   type="text"
@@ -705,14 +782,14 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                   onChange={(e) =>
                     setAdForm({ ...adForm, subtext: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  className="w-full rounded-none border border-[#212120]/25 px-3 py-2 text-xs"
                 />
                 <select
                   value={adForm.mediaUrl}
                   onChange={(e) =>
                     setAdForm({ ...adForm, mediaUrl: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  className="w-full rounded-none border border-[#212120]/25 bg-white px-3 py-2 text-xs"
                 >
                   <option value="/src/assets/images/ad_banner_shuttle_1796457434148.jpg">
                     Visual Studio Shuttlecock & Raket
@@ -723,7 +800,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 </select>
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-bold text-[#C5F82A]"
+                  className="rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
                 >
                   Simpan & Tayangkan Iklan
                 </button>
@@ -731,11 +808,11 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6">
-            <h2 className="text-base font-bold text-slate-900">
+          <div className="rounded-none border border-[#212120]/15 bg-white p-5 lg:col-span-6">
+            <h2 className="text-base font-bold text-[#212120]">
               Token Perangkat Screen TV Per Lapangan
             </h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-[#4F4F4E]">
               Akses read-only tanpa login akun untuk Android TV / STB. Token terikat pada 1 lapangan dan dapat dicabut kapan saja.
             </p>
 
@@ -749,10 +826,10 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                     className="flex flex-wrap items-center justify-between gap-3 py-3.5"
                   >
                     <div>
-                      <div className="text-sm font-bold text-slate-900">
+                      <div className="text-sm font-bold text-[#212120]">
                         {court.name} ({court.code})
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
+                      <div className="mt-0.5 flex items-center gap-1.5 font-display text-xs text-[#4F4F4E]">
                         <KeyRound className="h-3 w-3" />
                         {scr.deviceToken}
                       </div>
@@ -767,7 +844,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                           await loadAll();
                           flash(`Token TV ${court.name} diperbarui.`);
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 rounded-none border border-[#212120]/25 px-2.5 py-1.5 text-xs font-semibold text-[#212120] hover:bg-[#FAFAFA]"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
                         Revoke
@@ -781,7 +858,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                             scr.deviceToken
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#0B1915] px-3 py-1.5 text-xs font-bold text-[#C5F82A]"
+                        className="inline-flex items-center gap-1 rounded-none bg-[#212120] px-3 py-1.5 text-xs font-bold text-[#E0FF4F]"
                       >
                         <MonitorPlay className="h-3.5 w-3.5" />
                         Buka TV
@@ -798,8 +875,8 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       {/* TAB 4: VOUCHERS, TENANT-ISOLATED CRM MINI & AUDIT LOG */}
       {tab === 'crm_vouchers' && (
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5">
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+          <div className="rounded-none border border-[#212120]/15 bg-white p-5 lg:col-span-5">
+            <h2 className="flex items-center gap-2 text-base font-bold text-[#212120]">
               <Tag className="h-4 w-4" />
               Program Voucher & Promo Jam Sepi
             </h2>
@@ -808,10 +885,10 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               {workspace.vouchers.map((v) => (
                 <div key={v.id} className="flex items-center justify-between py-2.5 text-xs">
                   <div>
-                    <div className="font-mono font-bold text-slate-900">{v.code}</div>
-                    <div className="text-slate-500">{v.title}</div>
+                    <div className="font-sans font-bold text-[#212120]">{v.code}</div>
+                    <div className="text-[#4F4F4E]">{v.title}</div>
                   </div>
-                  <div className="font-mono font-bold text-emerald-700">
+                  <div className="font-sans font-bold text-emerald-700">
                     {v.discountType === 'percent'
                       ? `${v.discountValue}%`
                       : formatRp(v.discountValue)}
@@ -822,9 +899,9 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
 
             <form
               onSubmit={handleCreateVoucher}
-              className="mt-4 space-y-2.5 border-t border-slate-200 pt-4"
+              className="mt-4 space-y-2.5 border-t border-[#212120]/15 pt-4"
             >
-              <div className="text-xs font-bold text-slate-900">Buat Kode Voucher Baru</div>
+              <div className="text-xs font-bold text-[#212120]">Buat Kode Voucher Baru</div>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
@@ -834,7 +911,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                   onChange={(e) =>
                     setVoucherForm({ ...voucherForm, code: e.target.value.toUpperCase() })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                  className="rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-xs"
                 />
                 <input
                   type="number"
@@ -846,7 +923,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                       discountValue: Number(e.target.value) || 10,
                     })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                  className="rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-xs"
                 />
               </div>
               <input
@@ -857,7 +934,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 onChange={(e) =>
                   setVoucherForm({ ...voucherForm, title: e.target.value })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-none border border-[#212120]/25 px-3 py-2 text-xs"
               />
               <div className="grid grid-cols-2 gap-2">
                 <select
@@ -868,7 +945,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                       discountType: e.target.value as 'percent' | 'fixed',
                     })
                   }
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                  className="rounded-none border border-[#212120]/25 bg-white px-2.5 py-2 text-xs"
                 >
                   <option value="percent">Persentase (%)</option>
                   <option value="fixed">Nominal Potongan (Rp)</option>
@@ -881,7 +958,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                       validDays: e.target.value as 'all' | 'weekday' | 'weekend',
                     })
                   }
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                  className="rounded-none border border-[#212120]/25 bg-white px-2.5 py-2 text-xs"
                 >
                   <option value="weekday">Khusus Weekday</option>
                   <option value="weekend">Khusus Weekend</option>
@@ -890,7 +967,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               </div>
               <button
                 type="submit"
-                className="w-full rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-bold text-[#C5F82A]"
+                className="w-full rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
               >
                 Aktifkan Voucher
               </button>
@@ -899,19 +976,19 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
 
           <div className="space-y-6 lg:col-span-7">
             {/* CRM Mini Pelanggan Loyal */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-5">
               <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#212120]">
                   <Users className="h-4 w-4" />
                   CRM Mini — Pelanggan Loyal {workspace.tenant.name}
                 </h2>
-                <span className="text-xs text-slate-500">Hanya data di GOR ini</span>
+                <span className="text-xs text-[#4F4F4E]">Hanya data di GOR ini</span>
               </div>
 
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-500">
+                    <tr className="border-b border-[#212120]/15 text-[#4F4F4E]">
                       <th className="py-2 font-semibold">Pemain</th>
                       <th className="py-2 font-semibold">Kunjungan</th>
                       <th className="py-2 text-right font-semibold">Total Transaksi</th>
@@ -922,18 +999,18 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                     {workspace.loyalCustomers.map((c) => (
                       <tr key={`${c.customerName}-${c.customerPhone}`}>
                         <td className="py-2.5">
-                          <div className="font-bold text-slate-900">{c.customerName}</div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="font-bold text-[#212120]">{c.customerName}</div>
+                          <div className="text-xs text-[#4F4F4E]">
                             {c.email || c.customerPhone || 'Walk-in'}
                           </div>
                         </td>
-                        <td className="py-2.5 font-mono font-bold tabular-nums text-emerald-700">
+                        <td className="py-2.5 font-sans font-bold tabular-nums text-emerald-700">
                           {c.visits}x
                         </td>
-                        <td className="py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
+                        <td className="py-2.5 text-right font-sans font-semibold tabular-nums text-[#212120]">
                           {formatRp(c.totalSpent)}
                         </td>
-                        <td className="py-2.5 text-right font-mono text-slate-500">
+                        <td className="py-2.5 text-right font-display text-[#4F4F4E]">
                           {c.lastPlayed}
                         </td>
                       </tr>
@@ -944,8 +1021,8 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
             </div>
 
             {/* Audit Log */}
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-5">
+              <h2 className="flex items-center gap-2 text-base font-bold text-[#212120]">
                 <ShieldCheck className="h-4 w-4" />
                 Audit Log Operasional & Keuangan
               </h2>
@@ -953,10 +1030,10 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 {workspace.auditLogs.slice(0, 8).map((log) => (
                   <div key={log.id} className="flex items-start justify-between gap-4 py-2.5">
                     <div>
-                      <span className="font-bold text-slate-900">{log.actorName}</span>{' '}
-                      <span className="text-slate-600">— {log.detail}</span>
+                      <span className="font-bold text-[#212120]">{log.actorName}</span>{' '}
+                      <span className="text-[#4F4F4E]">— {log.detail}</span>
                     </div>
-                    <span className="shrink-0 font-mono text-[11px] text-slate-400">
+                    <span className="shrink-0 font-display text-xs text-slate-400">
                       {new Date(log.createdAt).toLocaleTimeString('id-ID', {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -974,36 +1051,36 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       {tab === 'super_admin' && (
         <div className="mt-6 space-y-6">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="text-xs text-slate-500">Total Tenant GOR Aktif</div>
-              <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-slate-900">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-4">
+              <div className="text-xs text-[#4F4F4E]">Total Tenant GOR Aktif</div>
+              <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#212120]">
                 {superOverview.stats.totalTenants}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="text-xs text-slate-500">MRR Langganan SaaS</div>
-              <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-emerald-700">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-4">
+              <div className="text-xs text-[#4F4F4E]">MRR Langganan SaaS</div>
+              <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-emerald-700">
                 {formatRp(superOverview.stats.mrr)}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="text-xs text-slate-500">GMV QRIS Dinamis</div>
-              <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-slate-900">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-4">
+              <div className="text-xs text-[#4F4F4E]">GMV QRIS Dinamis</div>
+              <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#212120]">
                 {formatRp(superOverview.stats.totalPgGmv)}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="text-xs text-slate-500">Antrean Verifikasi KYC</div>
-              <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-amber-700">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-4">
+              <div className="text-xs text-[#4F4F4E]">Antrean Verifikasi KYC</div>
+              <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-amber-700">
                 {superOverview.stats.pendingKycCount}
               </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto rounded-none border border-[#212120]/15 bg-white">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-[#0B1915] text-white">
+                <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
                   <th className="px-4 py-3 font-semibold">Tenant GOR</th>
                   <th className="px-4 py-3 font-semibold">Paket</th>
                   <th className="px-4 py-3 font-semibold">Lapangan</th>
@@ -1015,15 +1092,15 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 {superOverview.tenantSummaries.map((item) => (
                   <tr key={item.tenant.id}>
                     <td className="px-4 py-3">
-                      <div className="font-bold text-slate-900">{item.tenant.name}</div>
-                      <div className="text-slate-500">
+                      <div className="font-bold text-[#212120]">{item.tenant.name}</div>
+                      <div className="text-[#4F4F4E]">
                         {item.tenant.city} · /{item.tenant.slug}
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-semibold text-slate-800">
+                    <td className="px-4 py-3 font-semibold text-[#212120]">
                       {item.plan.name} ({formatRp(item.plan.priceMonthly)})
                     </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-slate-700">
+                    <td className="px-4 py-3 font-sans tabular-nums text-[#212120]">
                       {item.courtsCount} / {item.plan.maxCourts ?? '∞'}
                     </td>
                     <td className="px-4 py-3 font-semibold">
@@ -1032,7 +1109,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                       ) : item.paymentSettings.kycStatus === 'pending' ? (
                         <span className="text-amber-700">Menunggu Review</span>
                       ) : (
-                        <span className="text-slate-500">Mode Manual Saja</span>
+                        <span className="text-[#4F4F4E]">Mode Manual Saja</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -1041,7 +1118,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                           <button
                             type="button"
                             onClick={() => handleVerifyKyc(item.tenant.id, true)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white"
+                            className="inline-flex items-center gap-1 rounded-none bg-emerald-700 px-3 py-1.5 font-bold text-white"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Setujui KYC
@@ -1049,7 +1126,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                           <button
                             type="button"
                             onClick={() => handleVerifyKyc(item.tenant.id, false)}
-                            className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700"
+                            className="rounded-none border border-[#212120]/25 px-3 py-1.5 font-semibold text-[#212120]"
                           >
                             Tolak
                           </button>
@@ -1065,6 +1142,8 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
           </div>
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 };

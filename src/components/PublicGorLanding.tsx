@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   Calendar,
   Check,
   Clock,
@@ -34,6 +35,9 @@ interface PublicGorLandingProps {
   onRequestAuth: (reason: string, onAuthed?: (u: Player) => void) => void;
   onBookingCreated: () => void;
   onSelectTenantWorkspace: (tenantId: string) => void;
+  onNavigateSection?: (section: 'landing' | 'for-owners' | 'cashier' | 'player' | 'screen' | 'owner') => void;
+  initialSlug?: string | null;
+  onSlugChange?: (slug: string | null) => void;
 }
 
 function todayStr(): string {
@@ -48,6 +52,9 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
   onRequestAuth,
   onBookingCreated,
   onSelectTenantWorkspace,
+  onNavigateSection,
+  initialSlug = null,
+  onSlugChange,
 }) => {
   const [tenants, setTenants] = useState<PublicTenantCard[]>([]);
   const [cities, setCities] = useState<string[]>([]);
@@ -64,7 +71,16 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
 
   // Selected GOR Public Link Detail (app.com/{slug-gor})
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [selectedSlug, setSelectedSlugState] = useState<string | null>(initialSlug);
+
+  useEffect(() => {
+    setSelectedSlugState(initialSlug ?? null);
+  }, [initialSlug]);
+
+  const setSelectedSlug = (slug: string | null) => {
+    setSelectedSlugState(slug);
+    onSlugChange?.(slug);
+  };
   const [scheduleDate, setScheduleDate] = useState<string>(todayStr());
   const [scheduleData, setScheduleData] = useState<{
     tenant: Tenant;
@@ -329,7 +345,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
     return (
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-[#212120]/15 pb-5">
           <div>
             <button
               type="button"
@@ -338,15 +354,15 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                 setSelectedSlot(null);
                 setBookingSuccess(null);
               }}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#4F4F4E] transition-colors hover:text-[#212120]"
             >
               <ArrowLeft className="h-4 w-4" />
               Kembali ke Daftar GOR
             </button>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-[#212120] sm:text-3xl">
               {tenant.name}
             </h1>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-[#4F4F4E]">
               {tenant.address} · {tenant.city} · Buka {String(tenant.openHour).padStart(2, '0')}:00–
               {String(tenant.closeHour).padStart(2, '0')}:00
             </p>
@@ -361,13 +377,13 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                 setCopiedLink(true);
                 setTimeout(() => setCopiedLink(false), 2000);
               }}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-none border border-[#212120]/25 bg-white px-3.5 py-2 text-xs font-semibold text-[#212120] transition-colors hover:bg-[#FAFAFA]"
             >
               {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedLink ? 'Tautan Disalin' : `smashcourt.id/${tenant.slug}`}
             </button>
-            <div className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5">
-              <Calendar className="h-4 w-4 text-slate-500" />
+            <div className="flex items-center gap-2 rounded-none border border-[#212120]/25 bg-white px-3 py-1.5">
+              <Calendar className="h-4 w-4 text-[#4F4F4E]" />
               <input
                 type="date"
                 value={scheduleDate}
@@ -376,7 +392,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                   setSelectedSlot(null);
                   setBookingSuccess(null);
                 }}
-                className="text-sm font-medium text-slate-900 focus:outline-none"
+                className="text-sm font-medium text-[#212120] focus:outline-none"
               />
             </div>
           </div>
@@ -385,30 +401,30 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           {/* Left: Privacy-safe Public Schedule Matrix */}
           <div className="lg:col-span-8">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4F4F4E]">
               <span>
                 Cek jadwal publik tanpa login · Slot terisi disembunyikan demi privasi penyewa
               </span>
               <div className="flex items-center gap-4">
                 <span className="font-medium text-emerald-700">Kosong (Klik untuk Pesan)</span>
                 <span className="text-slate-400">·</span>
-                <span className="font-medium text-slate-500">Terisi</span>
+                <span className="font-medium text-[#4F4F4E]">Terisi</span>
                 <span className="text-slate-400">·</span>
-                <span className="font-medium text-slate-900">Mabar Terbuka</span>
+                <span className="font-medium text-[#212120]">Mabar Terbuka</span>
               </div>
             </div>
 
-            <div className="matrix-scroll overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <div className="matrix-scroll overflow-x-auto rounded-none border border-[#212120]/15 bg-white">
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-[#0B1915] text-white">
-                    <th className="sticky left-0 z-10 min-w-[140px] bg-[#0B1915] px-4 py-3 text-xs font-semibold">
+                  <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                    <th className="sticky left-0 z-10 min-w-[140px] bg-[#212120] px-4 py-3 text-xs font-semibold">
                       Lapangan
                     </th>
                     {hours.map((h) => (
                       <th
                         key={h}
-                        className="min-w-[78px] px-2 py-3 text-center font-mono text-xs font-medium tabular-nums text-slate-200"
+                        className="min-w-[78px] px-2 py-3 text-center font-display text-xs font-medium tabular-nums text-slate-200"
                       >
                         {String(h).padStart(2, '0')}:00
                       </th>
@@ -418,11 +434,11 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {activeCourts.map((court) => (
                     <tr key={court.id}>
-                      <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-4 py-3">
-                        <div className="text-sm font-bold text-slate-900">
+                      <td className="sticky left-0 z-10 border-r border-[#212120]/15 bg-white px-4 py-3">
+                        <div className="text-sm font-bold text-[#212120]">
                           {court.name}
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-[#4F4F4E]">
                           {floorTypeLabel(court.floorType)}
                         </div>
                       </td>
@@ -444,10 +460,10 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                                   type="button"
                                   onClick={() => handleJoinMabar(occupied.id)}
                                   title="Klik untuk ikut Sesi Mabar"
-                                  className="flex h-12 w-full flex-col items-center justify-center rounded-lg bg-[#0B1915] px-1 text-[11px] font-semibold text-[#C5F82A] transition-opacity hover:opacity-90"
+                                  className="flex h-12 w-full flex-col items-center justify-center rounded-none bg-[#212120] px-1 text-[11px] font-semibold text-[#E0FF4F] transition-opacity hover:opacity-90"
                                 >
                                   <span>Mabar</span>
-                                  <span className="font-mono text-[10px] tabular-nums text-slate-300">
+                                  <span className="font-display text-[10px] tabular-nums text-slate-300">
                                     {occupied.mabarJoined}/{occupied.mabarQuota}
                                   </span>
                                 </button>
@@ -456,7 +472,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                           }
                           return (
                             <td key={h} className="border-r border-slate-100 p-1">
-                              <div className="flex h-12 w-full items-center justify-center rounded-lg bg-slate-100 text-[11px] font-medium text-slate-400">
+                              <div className="flex h-12 w-full items-center justify-center rounded-none bg-[#EFF0EC] text-[11px] font-medium text-slate-400">
                                 Terisi
                               </div>
                             </td>
@@ -476,9 +492,9 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                                   duration: 1,
                                 });
                               }}
-                              className={`flex h-12 w-full items-center justify-center rounded-lg border text-xs font-semibold transition-colors ${
+                              className={`flex h-12 w-full items-center justify-center rounded-none border text-xs font-semibold transition-colors ${
                                 isSelected
-                                  ? 'border-[#0B1915] bg-[#C5F82A] text-[#0B1915]'
+                                  ? 'border-[#212120] bg-[#E0FF4F] text-[#212120]'
                                   : 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100'
                               }`}
                             >
@@ -495,26 +511,26 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
             {/* Active Vouchers for this GOR */}
             {vouchers.length > 0 && (
-              <div className="mt-6 border-t border-slate-200 pt-5">
-                <h3 className="text-sm font-bold text-slate-900">
+              <div className="mt-6 border-t border-[#212120]/15 pt-5">
+                <h3 className="text-sm font-bold text-[#212120]">
                   Promo & Voucher Aktif di {tenant.name}
                 </h3>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {vouchers.map((v) => (
                     <div
                       key={v.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
+                      className="flex items-center justify-between gap-3 rounded-none border border-[#212120]/15 bg-white px-4 py-3"
                     >
                       <div>
-                        <div className="font-mono text-sm font-bold text-slate-900">
+                        <div className="font-display text-sm font-bold text-[#212120]">
                           {v.code}
                         </div>
-                        <div className="text-xs text-slate-600">{v.title}</div>
+                        <div className="text-xs text-[#4F4F4E]">{v.title}</div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setVoucherCode(v.code)}
-                        className="shrink-0 whitespace-nowrap rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100"
+                        className="shrink-0 whitespace-nowrap rounded-none border border-[#212120]/25 px-3 py-1.5 text-xs font-semibold text-[#212120] transition-colors hover:bg-[#EFF0EC]"
                       >
                         Pakai Kode
                       </button>
@@ -527,14 +543,14 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
           {/* Right: Booking Summary & Hybrid Checkout */}
           <div className="lg:col-span-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 className="text-base font-bold text-slate-900">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-5">
+              <h2 className="text-base font-bold text-[#212120]">
                 Ringkasan Pesanan
               </h2>
 
               {bookingSuccess ? (
                 <div className="mt-4 space-y-4">
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                  <div className="rounded-none border border-emerald-200 bg-emerald-50 p-4">
                     <div className="text-sm font-bold text-emerald-900">
                       {bookingSuccess.status === 'paid'
                         ? 'Pembayaran QRIS Dinamis Lunas Otomatis'
@@ -542,27 +558,27 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                     </div>
                     <p className="mt-1 text-xs text-emerald-800">
                       Kode Booking:{' '}
-                      <span className="font-mono font-bold">
+                      <span className="font-display font-bold">
                         {bookingSuccess.bookingId}
                       </span>{' '}
                       · Total{' '}
-                      <span className="font-mono font-bold tabular-nums">
+                      <span className="font-display font-bold tabular-nums">
                         {formatRp(bookingSuccess.totalAmount)}
                       </span>
                     </p>
                   </div>
 
                   {bookingSuccess.status !== 'paid' && paymentSettings && (
-                    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
-                      <div className="font-semibold text-slate-900">
+                    <div className="space-y-2 rounded-none border border-[#212120]/15 bg-[#FAFAFA] p-4 text-xs text-[#212120]">
+                      <div className="font-semibold text-[#212120]">
                         Instruksi Transfer Manual / QRIS Statis:
                       </div>
                       {paymentSettings.bankAccounts.map((bank) => (
-                        <div key={bank.accountNumber} className="font-mono">
+                        <div key={bank.accountNumber} className="font-display">
                           {bank.bankName} {bank.accountNumber} a.n. {bank.accountHolder}
                         </div>
                       ))}
-                      <p className="pt-1 text-slate-600">
+                      <p className="pt-1 text-[#4F4F4E]">
                         Unggah bukti bayar melalui tab <strong>Portal Pemain</strong> atau kirim ke WhatsApp GOR.
                       </p>
                     </div>
@@ -574,27 +590,27 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50"
+                    className="flex w-full items-center justify-center gap-2 rounded-none border border-[#212120]/25 px-4 py-2.5 text-sm font-semibold text-[#212120] transition-colors hover:bg-[#FAFAFA]"
                   >
                     Konfirmasi via WhatsApp (Gratis)
                   </a>
                 </div>
               ) : !selectedSlot ? (
-                <p className="mt-3 text-sm text-slate-500">
+                <p className="mt-3 text-sm text-[#4F4F4E]">
                   Klik kotak <strong>Kosong</strong> pada jadwal di sebelah kiri untuk memilih lapangan dan jam bermain.
                 </p>
               ) : (
                 <div className="mt-4 space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3 text-sm">
                     <div>
-                      <div className="font-bold text-slate-900">
+                      <div className="font-bold text-[#212120]">
                         {selectedSlot.court.name}
                       </div>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-[#4F4F4E]">
                         {floorTypeLabel(selectedSlot.court.floorType)} · {scheduleDate}
                       </div>
                     </div>
-                    <div className="font-mono text-sm font-bold tabular-nums text-slate-900">
+                    <div className="font-display text-sm font-bold tabular-nums text-[#212120]">
                       {formatHourRange(
                         selectedSlot.startHour,
                         Math.min(
@@ -607,7 +623,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
                   {/* Duration selector */}
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">
+                    <label className="text-xs font-semibold text-[#4F4F4E]">
                       Durasi Bermain
                     </label>
                     <div className="mt-1.5 grid grid-cols-3 gap-2">
@@ -628,10 +644,10 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                             onClick={() =>
                               setSelectedSlot({ ...selectedSlot, duration: dur })
                             }
-                            className={`rounded-lg border py-2 text-xs font-semibold transition-colors disabled:opacity-35 ${
+                            className={`rounded-none border py-2 text-xs font-semibold transition-colors disabled:opacity-35 ${
                               selectedSlot.duration === dur
-                                ? 'border-[#0B1915] bg-[#0B1915] text-[#C5F82A]'
-                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                ? 'border-[#212120] bg-[#212120] text-[#E0FF4F]'
+                                : 'border-[#212120]/15 bg-white text-[#212120] hover:bg-[#FAFAFA]'
                             }`}
                           >
                             {dur} Jam
@@ -643,17 +659,17 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
                   {/* Dynamic Price Breakdown */}
                   {quote && (
-                    <div className="space-y-1.5 border-y border-slate-200 py-3 text-xs">
+                    <div className="space-y-1.5 border-y border-[#212120]/15 py-3 text-xs">
                       {quote.breakdown.map((b) => (
                         <div
                           key={b.hour}
-                          className="flex items-center justify-between text-slate-600"
+                          className="flex items-center justify-between text-[#4F4F4E]"
                         >
                           <span>
-                            <span className="font-mono tabular-nums">{b.label}</span>{' '}
+                            <span className="font-display tabular-nums">{b.label}</span>{' '}
                             · {b.tier}
                           </span>
-                          <span className="font-mono font-medium tabular-nums text-slate-900">
+                          <span className="font-display font-medium tabular-nums text-[#212120]">
                             {formatRp(b.rate)}
                           </span>
                         </div>
@@ -662,12 +678,12 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                       {quote.loyaltyProgress.eligibleForReward ? (
                         <div className="flex items-center justify-between pt-1 font-semibold text-emerald-700">
                           <span>Reward Stamp Loyalitas</span>
-                          <span className="font-mono tabular-nums">
+                          <span className="font-display tabular-nums">
                             -{formatRp(quote.loyaltyDiscount)}
                           </span>
                         </div>
                       ) : currentUser ? (
-                        <div className="pt-1 text-slate-500">
+                        <div className="pt-1 text-[#4F4F4E]">
                           Stamp Loyalitas: {quote.loyaltyProgress.completedVisits}/
                           {quote.loyaltyProgress.targetVisits} kunjungan lunas
                         </div>
@@ -676,24 +692,24 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                       {quote.voucherDiscount > 0 && (
                         <div className="flex items-center justify-between font-semibold text-emerald-700">
                           <span>Potongan Voucher</span>
-                          <span className="font-mono tabular-nums">
+                          <span className="font-display tabular-nums">
                             -{formatRp(quote.voucherDiscount)}
                           </span>
                         </div>
                       )}
 
                       {quote.convenienceFee > 0 && (
-                        <div className="flex items-center justify-between text-slate-600">
+                        <div className="flex items-center justify-between text-[#4F4F4E]">
                           <span>Biaya Layanan QRIS Dinamis</span>
-                          <span className="font-mono tabular-nums">
+                          <span className="font-display tabular-nums">
                             {formatRp(quote.convenienceFee)}
                           </span>
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between pt-2 text-sm font-extrabold text-slate-900">
+                      <div className="flex items-center justify-between pt-2 text-sm font-extrabold text-[#212120]">
                         <span>Total Bayar</span>
-                        <span className="font-mono tabular-nums">
+                        <span className="font-display tabular-nums">
                           {formatRp(quote.finalAmount)}
                         </span>
                       </div>
@@ -702,7 +718,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
                   {/* Voucher input */}
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">
+                    <label className="text-xs font-semibold text-[#4F4F4E]">
                       Kode Voucher Promo
                     </label>
                     <div className="mt-1 flex items-center gap-2">
@@ -713,12 +729,12 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                           value={voucherCode}
                           onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
                           placeholder="Contoh: PAGI20"
-                          className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-8 font-mono text-xs text-slate-900 focus:border-[#0B1915] focus:outline-none"
+                          className="w-full rounded-none border border-[#212120]/25 py-2 pr-3 pl-8 font-display text-xs text-[#212120] focus:border-[#212120] focus:outline-none"
                         />
                       </div>
                     </div>
                     {quote?.voucherMessage && (
-                      <p className="mt-1 text-xs text-slate-600">
+                      <p className="mt-1 text-xs text-[#4F4F4E]">
                         {quote.voucherMessage}
                       </p>
                     )}
@@ -726,7 +742,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
                   {/* Hybrid Payment Selector */}
                   <div>
-                    <label className="text-xs font-semibold text-slate-600">
+                    <label className="text-xs font-semibold text-[#4F4F4E]">
                       Metode Pembayaran Hybrid
                     </label>
                     <div className="mt-1.5 space-y-2">
@@ -734,10 +750,10 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                         <button
                           type="button"
                           onClick={() => setPaymentMethod('pg_qris')}
-                          className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                          className={`flex w-full items-center justify-between rounded-none border px-3 py-2.5 text-left text-xs transition-colors ${
                             paymentMethod === 'pg_qris'
-                              ? 'border-[#0B1915] bg-[#0B1915] text-white'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              ? 'border-[#212120] bg-[#212120] text-white'
+                              : 'border-[#212120]/15 bg-white text-[#212120] hover:bg-[#FAFAFA]'
                           }`}
                         >
                           <div>
@@ -748,7 +764,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                               className={
                                 paymentMethod === 'pg_qris'
                                   ? 'text-slate-300'
-                                  : 'text-slate-500'
+                                  : 'text-[#4F4F4E]'
                               }
                             >
                               Sub-Account PG · +Rp{paymentSettings.convenienceFee.toLocaleString('id-ID')} biaya layanan
@@ -760,10 +776,10 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                       <button
                         type="button"
                         onClick={() => setPaymentMethod('manual_transfer')}
-                        className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
+                        className={`flex w-full items-center justify-between rounded-none border px-3 py-2.5 text-left text-xs transition-colors ${
                           paymentMethod === 'manual_transfer'
-                            ? 'border-[#0B1915] bg-[#0B1915] text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                            ? 'border-[#212120] bg-[#212120] text-white'
+                            : 'border-[#212120]/15 bg-white text-[#212120] hover:bg-[#FAFAFA]'
                         }`}
                       >
                         <div>
@@ -774,7 +790,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                             className={
                               paymentMethod === 'manual_transfer'
                                 ? 'text-slate-300'
-                                : 'text-slate-500'
+                                : 'text-[#4F4F4E]'
                             }
                           >
                             Rp0 biaya layanan · Hold 20 menit hingga verifikasi kasir
@@ -787,7 +803,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                   {/* WhatsApp input (captured once) */}
                   {currentUser && (
                     <div>
-                      <label className="text-xs font-semibold text-slate-600">
+                      <label className="text-xs font-semibold text-[#4F4F4E]">
                         Nomor WhatsApp Aktif
                       </label>
                       <input
@@ -795,13 +811,13 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                         value={phoneWa}
                         onChange={(e) => setPhoneWa(e.target.value)}
                         placeholder="0812xxxxxxxx"
-                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0B1915] focus:outline-none"
+                        className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
                       />
                     </div>
                   )}
 
                   {bookingError && (
-                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    <div className="rounded-none border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
                       {bookingError}
                     </div>
                   )}
@@ -810,7 +826,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                     type="button"
                     disabled={bookingBusy}
                     onClick={handleConfirmBookingClick}
-                    className="w-full rounded-lg bg-[#C5F82A] px-4 py-3 text-sm font-bold text-[#0B1915] transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="w-full rounded-none bg-[#E0FF4F] px-4 py-3 text-sm font-bold text-[#212120] transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     {bookingBusy
                       ? 'Memproses Pesanan...'
@@ -828,114 +844,192 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
   }
 
   // =========================================================================
-  // VIEW A: PUBLIC LANDING PAGE (HERO + GEOLOCATION FINDER + PRICING)
+  // VIEW A: RACQON EDITORIAL LANDING PAGE
   // =========================================================================
   return (
-    <div>
-      {/* Hero Banner — Padelo-inspired Deep Court Dark + Sport Volt */}
-      <section className="relative overflow-hidden bg-[#0B1915] text-white">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-8 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-20">
-          <div className="flex flex-col justify-center lg:col-span-6">
-            <p className="text-xs font-semibold tracking-wide text-[#C5F82A]">
-              Platform SaaS Operasional GOR Bulu Tangkis Indonesia
-            </p>
-            <h1 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-5xl">
-              Cari Lapangan Real-Time. Kelola GOR dalam 1 Layar.
-            </h1>
-            <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-300">
-              Cek ketersediaan lapangan bulu tangkis di sekitar Anda secara langsung, pesan dalam 1 klik via Google, atau kelola jadwal kasir, kantin open bill, hingga layar TV beriklan mitra mulai Rp25.000/bulan.
-            </p>
-            <div className="mt-7 flex flex-wrap items-center gap-4">
-              <a
-                href="#direktori-gor"
-                className="inline-flex items-center justify-center whitespace-nowrap rounded-lg bg-[#C5F82A] px-6 py-3 text-sm font-bold text-[#0B1915] transition-opacity hover:opacity-90"
-              >
-                Cari Lapangan Terdekat
-              </a>
-              <button
-                type="button"
-                onClick={() => setRegisterOpen(true)}
-                className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-white/25 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/10"
-              >
-                Daftarkan GOR Mandiri
-              </button>
+    <div className="bg-[#FAFAFA] text-[#212120]">
+      {/* 1. RACQON SPLIT EDITORIAL HERO — Sharp 0px Grid + Massive Unbounded H1 + Circular Lime Badge */}
+      <section className="relative overflow-hidden border-b border-[#212120]/15 bg-[#FAFAFA]">
+        <div className="mx-auto grid max-w-[1400px] grid-cols-1 lg:grid-cols-12">
+          {/* Left Editorial Column */}
+          <div className="flex flex-col justify-between border-b border-[#212120]/15 px-4 py-12 sm:px-6 lg:col-span-7 lg:border-r lg:border-b-0 lg:px-10 lg:py-16">
+            <div>
+              <div className="font-display inline-flex items-center gap-2 border border-[#212120] bg-[#EFF0EC] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-widest text-[#212120]">
+                <span className="h-2 w-2 bg-[#212120]" />
+                SMASHCOURT · CARI &amp; SEWA LAPANGAN
+              </div>
+
+              <h1 className="font-display mt-7 text-4xl font-black uppercase leading-[1.04] tracking-tight text-[#212120] sm:text-5xl xl:text-[62px]">
+                Smash Dengan{' '}
+                <span className="inline-block bg-[#212120] px-3 py-1 text-[#E0FF4F]">
+                  Percaya Diri.
+                </span>{' '}
+                Booking GOR Real-Time.
+              </h1>
+
+              <p className="mt-6 max-w-xl text-base leading-relaxed text-[#4F4F4E]">
+                Cek lapangan bulu tangkis yang sedang kosong di sekitar Anda, pilih jam main, dan selesaikan booking dalam 1 klik dengan akun Google—tanpa perlu chat bolak-balik.
+              </p>
+
+              <div className="mt-9 flex flex-wrap items-center gap-4">
+                <a
+                  href="#direktori-gor"
+                  className="font-display inline-flex items-center gap-3 rounded-full bg-[#212120] py-2 pr-2 pl-6 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-[#00434A]"
+                >
+                  <span>Cari Lapangan</span>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E0FF4F] text-[#212120]">
+                    <ArrowUpRight className="h-4 w-4" />
+                  </span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleDetectLocation}
+                  className="font-display inline-flex items-center gap-2 border-2 border-[#212120] bg-transparent px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-[#212120] transition-colors hover:bg-[#E0FF4F]"
+                >
+                  <LocateFixed className="h-4 w-4" />
+                  Deteksi Lokasi Terdekat
+                </button>
+              </div>
+            </div>
+
+            {/* Bottom Architectural Stats Strip */}
+            <div className="mt-12 grid grid-cols-3 border-t border-[#212120]/15 pt-6">
+              <div className="pr-4">
+                <div className="font-display text-2xl font-black text-[#212120] sm:text-3xl">
+                  {tenants.length || 3}+
+                </div>
+                <div className="mt-1 text-xs font-medium uppercase tracking-wide text-[#4F4F4E]">
+                  GOR Aktif Live
+                </div>
+              </div>
+              <div className="border-x border-[#212120]/15 px-4">
+                <div className="font-display text-2xl font-black text-[#212120] sm:text-3xl">
+                  07–23
+                </div>
+                <div className="mt-1 text-xs font-medium uppercase tracking-wide text-[#4F4F4E]">
+                  Jam Main WIB
+                </div>
+              </div>
+              <div className="pl-4">
+                <div className="font-display text-2xl font-black text-[#212120] sm:text-3xl">
+                  1-KLIK
+                </div>
+                <div className="mt-1 text-xs font-medium uppercase tracking-wide text-[#4F4F4E]">
+                  Booking Google
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="relative lg:col-span-6">
-            <div className="relative h-64 overflow-hidden rounded-2xl border border-white/10 bg-[#132822] sm:h-80 lg:h-full lg:min-h-[360px]">
-              <img
-                src="/src/assets/images/hero_badminton_arena_1796457431590.jpg"
-                alt="Lapangan bulu tangkis indoor karpet vinyl modern"
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0B1915]/80 via-[#0B1915]/20 to-transparent" />
-              <div className="absolute right-5 bottom-5 left-5 flex flex-wrap items-end justify-between gap-4">
+          {/* Right Full-Bleed Visual Column + Signature Floating Circular Lime Badge */}
+          <div className="relative min-h-[380px] bg-[#212120] lg:col-span-5 lg:min-h-[560px]">
+            <img
+              src="/src/assets/images/hero_badminton_arena_1796457431590.jpg"
+              alt="Lapangan bulu tangkis indoor karpet vinyl modern"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover opacity-90"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#212120] via-[#212120]/15 to-transparent" />
+
+            {/* Signature Racqon Circular Lime Badge ("JOIN NOW!") */}
+            <a
+              href="#direktori-gor"
+              className="font-display absolute top-6 right-6 flex h-28 w-28 flex-col items-center justify-center rounded-full border-2 border-[#212120] bg-[#E0FF4F] text-center text-[11px] font-black uppercase leading-tight text-[#212120] transition-transform hover:scale-105"
+            >
+              <span>PLAY</span>
+              <span>NOW!</span>
+              <ArrowUpRight className="mt-1 h-4 w-4" />
+            </a>
+
+            {/* Bottom Sharp Caption Block */}
+            <div className="absolute right-0 bottom-0 left-0 border-t border-white/15 bg-[#212120]/90 p-6 backdrop-blur-xs">
+              <div className="flex items-center justify-between gap-4">
                 <div>
-                  <div className="text-xs font-medium text-slate-300">
-                    Ketersediaan Real-Time
+                  <div className="font-display text-[10px] font-bold uppercase tracking-widest text-[#E0FF4F]">
+                    KARPET VINYL BWF · KAYU · SEMEN
                   </div>
-                  <div className="mt-0.5 text-lg font-bold text-white">
-                    Karpet Vinyl BWF · Kayu · Semen
+                  <div className="font-display mt-1 text-base font-extrabold uppercase text-white">
+                    Sinkron Langsung ke Matriks Kasir
                   </div>
                 </div>
-                <div className="font-mono text-sm font-bold tabular-nums text-[#C5F82A]">
-                  07:00 – 23:00 WIB
-                </div>
+                <span className="font-display shrink-0 bg-[#E0FF4F] px-3 py-1.5 text-[11px] font-black uppercase text-[#212120]">
+                  LIVE
+                </span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Geolocation Search & Live GOR Directory */}
+      {/* 2. ELECTRIC LIME KINETIC MARQUEE STRIP */}
+      <div className="overflow-hidden border-b border-[#212120] bg-[#E0FF4F] py-3.5 text-[#212120]">
+        <div className="animate-racqon-marquee font-display text-xs font-black uppercase tracking-widest">
+          {[0, 1].map((loop) => (
+            <div key={loop} className="flex shrink-0 items-center gap-10 pr-10">
+              <span>★ BOOKING LAPANGAN REAL-TIME</span>
+              <span>★ KARPET VINYL BWF &amp; KAYU</span>
+              <span>★ PEMBAYARAN QRIS INSTAN</span>
+              <span>★ SESI MABAR OPEN PLAY</span>
+              <span>★ VOUCHER JAM SEPI</span>
+              <span>★ REWARD LOYALTY STAMP</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 3. EXPLORE ACTIVE GOR LOCATIONS (Racqon "Explore Locations" Sharp Architectural Grid) */}
       <section
         id="direktori-gor"
-        className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8"
+        className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 lg:px-8"
       >
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-6 border-b border-[#212120]/15 pb-8">
           <div>
-            <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
-              Temukan GOR Bulu Tangkis Aktif
+            <span className="font-display inline-block bg-[#212120] px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-[#E0FF4F]">
+              EXPLORE LOCATIONS
+            </span>
+            <h2 className="font-display mt-4 text-3xl font-black uppercase leading-tight text-[#212120] sm:text-4xl">
+              Eksplorasi GOR Aktif
             </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Status lapangan diperbarui langsung dari matriks kasir setiap GOR.
+            <p className="mt-2 max-w-xl text-sm text-[#4F4F4E]">
+              Status ketersediaan diperbarui detik-ke-detik langsung dari layar kasir masing-masing GOR.
             </p>
           </div>
           <button
             type="button"
             onClick={handleDetectLocation}
-            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-900 transition-colors hover:bg-slate-50"
+            className="font-display inline-flex items-center gap-2 rounded-full border-2 border-[#212120] bg-white px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[#212120] transition-colors hover:bg-[#E0FF4F]"
           >
-            <LocateFixed className="h-4 w-4 text-emerald-600" />
-            Deteksi Lokasi GPS Saya
+            <LocateFixed className="h-4 w-4" />
+            Deteksi Lokasi GPS
           </button>
         </div>
 
         {geoStatus && (
-          <p className="mt-2 text-xs font-medium text-emerald-700">{geoStatus}</p>
+          <div className="mt-4 border-l-4 border-[#212120] bg-[#E0FF4F]/40 px-4 py-2 text-xs font-semibold text-[#212120]">
+            {geoStatus}
+          </div>
         )}
 
-        {/* Filter Bar */}
-        <div className="mt-5 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-12">
-          <div className="relative md:col-span-4">
-            <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+        {/* Sharp Architectural Filter Bar */}
+        <div className="mt-6 grid grid-cols-1 border border-[#212120]/20 bg-white md:grid-cols-12">
+          <div className="relative border-b border-[#212120]/15 md:col-span-4 md:border-r md:border-b-0">
+            <Search className="pointer-events-none absolute top-3.5 left-4 h-4 w-4 text-[#4F4F4E]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama GOR, jalan, atau kota..."
-              className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-[#0B1915] focus:outline-none"
+              className="w-full bg-transparent py-3.5 pr-4 pl-11 text-sm text-[#212120] placeholder:text-[#8C8C89] focus:bg-[#EFF0EC]/50 focus:outline-none"
             />
           </div>
 
-          <div className="md:col-span-2">
+          <div className="border-b border-[#212120]/15 md:col-span-2 md:border-r md:border-b-0">
             <select
               value={cityFilter}
               onChange={(e) => setCityFilter(e.target.value)}
               aria-label="Filter kota"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-[#0B1915] focus:outline-none"
+              className="h-full w-full bg-transparent px-4 py-3.5 text-sm font-medium text-[#212120] focus:bg-[#EFF0EC]/50 focus:outline-none"
             >
               <option value="all">Semua Kota</option>
               {cities.map((c) => (
@@ -946,7 +1040,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
             </select>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 md:col-span-4">
+          <div className="flex items-stretch border-b border-[#212120]/15 md:col-span-4 md:border-r md:border-b-0">
             {[
               { id: 'all', label: 'Semua' },
               { id: 'vinyl', label: 'Vinyl' },
@@ -957,10 +1051,10 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                 key={f.id}
                 type="button"
                 onClick={() => setFloorFilter(f.id)}
-                className={`flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`font-display flex-1 px-3 py-3 text-[11px] font-bold uppercase tracking-wider transition-colors ${
                   floorFilter === f.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#212120] text-[#E0FF4F]'
+                    : 'bg-white text-[#4F4F4E] hover:bg-[#EFF0EC] hover:text-[#212120]'
                 }`}
               >
                 {f.label}
@@ -968,12 +1062,12 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-2 md:col-span-2">
+          <div className="md:col-span-2">
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
               aria-label="Urutkan"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-[#0B1915] focus:outline-none"
+              className="h-full w-full bg-transparent px-4 py-3.5 text-sm font-medium text-[#212120] focus:bg-[#EFF0EC]/50 focus:outline-none"
             >
               <option value="nearest">Terdekat</option>
               <option value="lowest_price">Harga Terendah</option>
@@ -982,34 +1076,34 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
           </div>
         </div>
 
-        <div className="mt-3 flex items-center justify-between">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-[#212120]">
             <input
               type="checkbox"
               checked={availableOnly}
               onChange={(e) => setAvailableOnly(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 accent-[#0B1915]"
+              className="h-4 w-4 accent-[#212120]"
             />
             Hanya tampilkan GOR yang tersedia jam ini
           </label>
-          <span className="font-mono text-xs tabular-nums text-slate-500">
-            {tenants.length} GOR ditemukan
+          <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[#4F4F4E]">
+            {tenants.length} Lokasi Ditemukan
           </span>
         </div>
 
-        {/* GOR Directory Cards */}
+        {/* Sharp Architectural GOR Location Cards */}
         {loading ? (
-          <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
             {[1, 2, 3].map((i) => (
               <div
                 key={i}
-                className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white"
+                className="h-96 animate-pulse border border-[#212120]/15 bg-[#EFF0EC]"
               />
             ))}
           </div>
         ) : tenants.length === 0 ? (
-          <div className="mt-6 rounded-xl border border-slate-200 bg-white p-10 text-center">
-            <p className="text-sm font-semibold text-slate-900">
+          <div className="mt-8 border border-[#212120]/20 bg-[#EFF0EC] p-12 text-center">
+            <p className="font-display text-sm font-bold uppercase text-[#212120]">
               Tidak ada GOR yang cocok dengan filter Anda.
             </p>
             <button
@@ -1020,88 +1114,86 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                 setAvailableOnly(false);
                 setSearchQuery('');
               }}
-              className="mt-3 rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-semibold text-[#C5F82A]"
+              className="font-display mt-4 rounded-full bg-[#212120] px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F]"
             >
               Reset Filter
             </button>
           </div>
         ) : (
-          <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
             {tenants.map((card) => (
               <article
                 key={card.tenant.id}
-                className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300"
+                className="group flex flex-col border border-[#212120]/20 bg-white transition-colors hover:border-[#212120]"
               >
-                <div className="relative aspect-4/3 overflow-hidden bg-[#132822]">
+                <div className="relative aspect-4/3 overflow-hidden bg-[#212120]">
                   <img
                     src={card.tenant.coverImage}
                     alt={card.tenant.name}
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
-                  <div className="absolute right-4 bottom-3 left-4 flex items-center justify-between text-xs text-white">
-                    <span className="flex items-center gap-1 font-medium">
-                      <MapPin className="h-3.5 w-3.5 text-[#C5F82A]" />
+                  {/* Top-Right Lime Price Tag */}
+                  <div className="font-display absolute top-0 right-0 bg-[#E0FF4F] px-3.5 py-2 text-[11px] font-black uppercase tabular-nums text-[#212120]">
+                    {formatRp(card.lowestHourlyRate)}/JAM
+                  </div>
+                  {/* Bottom-Left City Tag */}
+                  <div className="absolute bottom-0 left-0 flex items-center gap-1.5 bg-[#212120] px-3.5 py-2 text-[11px] font-semibold text-white">
+                    <MapPin className="h-3.5 w-3.5 text-[#E0FF4F]" />
+                    <span>
                       {card.tenant.city}
                       {card.distanceKm !== null ? ` · ${card.distanceKm} km` : ''}
-                    </span>
-                    <span className="font-mono font-semibold tabular-nums text-[#C5F82A]">
-                      Mulai {formatRp(card.lowestHourlyRate)}/jam
                     </span>
                   </div>
                 </div>
 
-                <div className="flex flex-1 flex-col justify-between p-5">
+                <div className="flex flex-1 flex-col justify-between p-6">
                   <div>
-                    <h3 className="text-lg font-bold tracking-tight text-slate-900">
+                    <h3 className="font-display text-lg font-extrabold uppercase tracking-tight text-[#212120]">
                       {card.tenant.name}
                     </h3>
-                    <p className="mt-1 line-clamp-1 text-xs text-slate-500">
+                    <p className="mt-1.5 line-clamp-1 text-xs text-[#4F4F4E]">
                       {card.tenant.address}
                     </p>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
-                      <span>{card.floorTypes.map(floorTypeLabel).join(', ')}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">
+                    <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#4F4F4E]">
+                      <span className="border border-[#212120]/15 bg-[#EFF0EC] px-2.5 py-1 uppercase">
+                        {card.floorTypes.map(floorTypeLabel).join(' · ')}
+                      </span>
+                      <span className="font-display border border-[#212120]/15 px-2.5 py-1 tabular-nums text-[#212120]">
                         {String(card.tenant.openHour).padStart(2, '0')}:00–
                         {String(card.tenant.closeHour).padStart(2, '0')}:00
                       </span>
                     </div>
 
-                    <div className="mt-3 border-t border-slate-100 pt-3 text-xs font-semibold">
+                    <div className="mt-4 border-t border-[#212120]/10 pt-3.5 text-xs font-bold">
                       {card.availableNowCount > 0 ? (
-                        <span className="text-emerald-700">
+                        <span className="inline-flex items-center gap-2 text-[#00434A]">
+                          <span className="h-2 w-2 rounded-full bg-[#198754]" />
                           {card.availableNowCount} dari {card.totalCourts} Lapangan Tersedia Sekarang
                         </span>
                       ) : card.nextAvailableHour ? (
-                        <span className="text-red-700">
+                        <span className="text-[#BC2D3B]">
                           Penuh hingga {String(card.nextAvailableHour).padStart(2, '0')}:00
                         </span>
                       ) : (
-                        <span className="text-red-700">Penuh hari ini</span>
+                        <span className="text-[#BC2D3B]">Penuh hari ini</span>
                       )}
                     </div>
                   </div>
 
-                  <div className="mt-5 flex items-center justify-between gap-3">
+                  {/* Full-width Player Action Bar */}
+                  <div className="mt-6">
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedSlug(card.tenant.slug);
                         setScheduleDate(todayStr());
                       }}
-                      className="flex-1 whitespace-nowrap rounded-lg bg-[#0B1915] px-4 py-2.5 text-xs font-bold text-[#C5F82A] transition-opacity hover:opacity-90"
+                      className="font-display flex w-full items-center justify-center gap-2 bg-[#212120] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-[#E0FF4F] transition-colors hover:bg-[#00434A]"
                     >
-                      Lihat Jadwal & Pesan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectTenantWorkspace(card.tenant.id)}
-                      className="whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-                    >
-                      Kasir
+                      <span>Lihat Jadwal &amp; Pesan</span>
+                      <ArrowUpRight className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
@@ -1111,244 +1203,32 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
         )}
       </section>
 
-      {/* SaaS Subscription Tiers for GOR Owners (PRD §6) */}
-      <section className="border-t border-slate-200 bg-white py-14">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
-                Paket Langganan Self-Service untuk Pemilik GOR
-              </h2>
-              <p className="mt-1 max-w-2xl text-sm text-slate-600">
-                Lebih murah dari tarif sewa 1 jam lapangan. Jual slot iklan mitra di TV lapangan untuk menutup biaya software Anda setiap bulan.
-              </p>
+      {/* 4. RINGKAS: AJAKAN KHUSUS PEMILIK GOR (Mengarah ke /untuk-gor) */}
+      <section className="border-t border-[#212120] bg-[#E0FF4F] py-14 text-[#212120]">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl">
+            <div className="font-display text-[11px] font-black uppercase tracking-widest">
+              UNTUK PEMILIK &amp; PENGELOLA GOR
             </div>
-            <button
-              type="button"
-              onClick={() => setRegisterOpen(true)}
-              className="whitespace-nowrap rounded-lg bg-[#0B1915] px-5 py-2.5 text-xs font-bold text-[#C5F82A] transition-opacity hover:opacity-90"
-            >
-              Daftarkan GOR Sekarang
-            </button>
+            <h2 className="font-display mt-2 text-2xl font-black uppercase leading-tight sm:text-4xl">
+              Punya GOR Bulu Tangkis? Digitalisasi Mulai Rp25.000/Bulan.
+            </h2>
+            <p className="mt-2 text-sm text-[#212120]/80">
+              Kelola kasir 1-layar, POS kantin open bill, QRIS Dinamis, hingga layar TV timer beriklan mitra.
+            </p>
           </div>
-
-          <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {plans.map((plan) => {
-              const featured = plan.id === 'growth';
-              return (
-                <div
-                  key={plan.id}
-                  className={`flex flex-col justify-between rounded-2xl border p-6 ${
-                    featured
-                      ? 'border-[#0B1915] bg-[#0B1915] text-white'
-                      : 'border-slate-200 bg-[#F4F7F5] text-slate-900'
-                  }`}
-                >
-                  <div>
-                    <div
-                      className={`text-xs font-semibold ${
-                        featured ? 'text-[#C5F82A]' : 'text-slate-500'
-                      }`}
-                    >
-                      {plan.tagline}
-                    </div>
-                    <h3 className="mt-2 text-xl font-extrabold">{plan.name}</h3>
-                    <div className="mt-3 flex items-baseline gap-1">
-                      <span className="font-mono text-3xl font-extrabold tabular-nums">
-                        {formatRp(plan.priceMonthly)}
-                      </span>
-                      <span
-                        className={`text-xs ${
-                          featured ? 'text-slate-300' : 'text-slate-500'
-                        }`}
-                      >
-                        / bulan
-                      </span>
-                    </div>
-
-                    <ul
-                      className={`mt-5 space-y-2.5 border-t pt-5 text-sm ${
-                        featured
-                          ? 'border-white/15 text-slate-200'
-                          : 'border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      <li>
-                        Maksimal{' '}
-                        <strong className={featured ? 'text-[#C5F82A]' : 'text-slate-900'}>
-                          {plan.maxCourts === null
-                            ? 'Unlimited'
-                            : `${plan.maxCourts} lapangan aktif`}
-                        </strong>
-                      </li>
-                      <li>
-                        Slot iklan TV mitra:{' '}
-                        <strong className={featured ? 'text-[#C5F82A]' : 'text-slate-900'}>
-                          {plan.maxAds === null ? 'Unlimited' : `${plan.maxAds} iklan`}
-                        </strong>
-                      </li>
-                      <li>
-                        Akun admin/kasir:{' '}
-                        <strong className={featured ? 'text-[#C5F82A]' : 'text-slate-900'}>
-                          {plan.maxStaff === null ? 'Multi-kasir & Shift' : `${plan.maxStaff} akun`}
-                        </strong>
-                      </li>
-                      <li>
-                        POS Kantin Open Bill & Voucher:{' '}
-                        <strong>{plan.hasPos ? 'Termasuk' : 'Upgrade ke Growth'}</strong>
-                      </li>
-                      <li>
-                        Pembayaran:{' '}
-                        <strong>
-                          {plan.hasPg
-                            ? 'Hybrid (Manual + QRIS Dinamis PG)'
-                            : 'Manual + QRIS Statis'}
-                        </strong>
-                      </li>
-                    </ul>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRegForm((prev) => ({ ...prev, planId: plan.id }));
-                      setRegisterOpen(true);
-                    }}
-                    className={`mt-6 w-full rounded-lg px-4 py-2.5 text-sm font-bold transition-opacity hover:opacity-90 ${
-                      featured
-                        ? 'bg-[#C5F82A] text-[#0B1915]'
-                        : 'bg-[#0B1915] text-white'
-                    }`}
-                  >
-                    Mulai dengan {plan.name}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateSection?.('for-owners')}
+            className="font-display inline-flex items-center gap-3 rounded-full bg-[#212120] py-2.5 pr-2.5 pl-7 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-[#00434A]"
+          >
+            <span>Lihat Solusi Pemilik GOR</span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E0FF4F] text-[#212120]">
+              <ArrowUpRight className="h-4 w-4" />
+            </span>
+          </button>
         </div>
       </section>
-
-      {/* Self-Service Register GOR Modal */}
-      {registerOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between border-b border-slate-200 pb-4">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Pendaftaran GOR Self-Service
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  Otomatis membuat 2 lapangan awal, tarif standar, dan token TV Screen.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRegisterOpen(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {regError && (
-              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                {regError}
-              </div>
-            )}
-
-            <form onSubmit={handleRegisterGor} className="mt-4 space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-700">
-                  Nama GOR Bulu Tangkis
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={regForm.name}
-                  onChange={(e) => setRegForm({ ...regForm, name: e.target.value })}
-                  placeholder="Contoh: GOR Cendrawasih Sport"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0B1915] focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700">Kota</label>
-                  <input
-                    type="text"
-                    required
-                    value={regForm.city}
-                    onChange={(e) => setRegForm({ ...regForm, city: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0B1915] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700">
-                    WhatsApp Admin GOR
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={regForm.whatsappNumber}
-                    onChange={(e) =>
-                      setRegForm({ ...regForm, whatsappNumber: e.target.value })
-                    }
-                    placeholder="62812xxxxxxx"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0B1915] focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700">
-                  Alamat Lengkap
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={regForm.address}
-                  onChange={(e) => setRegForm({ ...regForm, address: e.target.value })}
-                  placeholder="Jl. Merdeka No. 12..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0B1915] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700">
-                  Paket Langganan
-                </label>
-                <select
-                  value={regForm.planId}
-                  onChange={(e) => setRegForm({ ...regForm, planId: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#0B1915] focus:outline-none"
-                >
-                  <option value="starter">Starter — Rp25.000/bulan (1–2 Lapangan)</option>
-                  <option value="growth">Growth — Rp50.000/bulan (3–5 Lapangan + POS)</option>
-                  <option value="pro">Pro — Rp120.000/bulan (Unlimited + CRM)</option>
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setRegisterOpen(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={regBusy}
-                  className="rounded-lg bg-[#0B1915] px-5 py-2 text-xs font-bold text-[#C5F82A] disabled:opacity-50"
-                >
-                  {regBusy ? 'Mendaftarkan...' : 'Aktifkan GOR Sekarang'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

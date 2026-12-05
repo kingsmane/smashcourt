@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowUpRight,
+  Award,
+  CalendarCheck,
   CheckCircle2,
   Clock,
   Receipt,
+  Sparkles,
   Ticket,
   Upload,
   UserCheck,
@@ -88,26 +92,115 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
   };
 
   if (!currentUser) {
+    const benefits = [
+      {
+        num: '01',
+        icon: Award,
+        title: 'Stamp Loyalitas & Diskon Otomatis',
+        desc: 'Setiap kunjungan lunas otomatis menambah stempel loyalitas. Main 5x, booking berikutnya langsung mendapat potongan harga otomatis di GOR favorit Anda.',
+      },
+      {
+        num: '02',
+        icon: Ticket,
+        title: 'Dompet Voucher & Tarif Member',
+        desc: 'Akses kode promo jam sepi (weekday pagi/siang) serta tarif khusus Member Rutin bulanan yang lebih hemat dibanding tarif umum.',
+      },
+      {
+        num: '03',
+        icon: CalendarCheck,
+        title: 'Booking 1-Klik & Jadwal Rutin',
+        desc: 'Data nama dan WhatsApp cukup diisi sekali. Pesan slot reguler, gabung sesi Mabar, atau kunci jadwal mingguan tanpa antre chat admin.',
+      },
+      {
+        num: '04',
+        icon: Receipt,
+        title: 'Riwayat Main & Nota Kantin Lengkap',
+        desc: 'Pantau pesanan aktif, unggah bukti transfer, dan lihat rincian nota POS kantin—termasuk transaksi walk-in yang otomatis tertaut lewat nomor WA Anda.',
+      },
+    ];
+
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
-        <div className="rounded-2xl border border-slate-200 bg-white p-10">
-          <UserCheck className="mx-auto h-10 w-10 text-[#0B1915]" />
-          <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900">
-            Portal Pemain (Akun Google)
-          </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Masuk 1-klik dengan Gmail untuk melihat pesanan aktif, unggah bukti transfer, melacak riwayat bermain beserta rincian nota kantin, dan mengumpulkan Stamp Loyalitas di setiap GOR.
-          </p>
-          <button
-            type="button"
-            onClick={() =>
-              onRequestAuth('Masuk dengan Google untuk membuka riwayat main & dompet voucher Anda.')
-            }
-            className="mt-6 rounded-lg bg-[#0B1915] px-6 py-3 text-sm font-bold text-[#C5F82A] transition-opacity hover:opacity-90"
-          >
-            Lanjutkan dengan Google (Gmail)
-          </button>
-        </div>
+      <div className="bg-[#FAFAFA] text-[#212120]">
+        <section className="mx-auto max-w-[1200px] px-4 py-14 sm:px-6 lg:px-8">
+          {/* Top Racqon Split Callout */}
+          <div className="grid grid-cols-1 border border-[#212120] bg-[#212120] text-white lg:grid-cols-12">
+            <div className="p-8 sm:p-10 lg:col-span-8">
+              <div className="font-display inline-flex items-center gap-2 bg-[#E0FF4F] px-3 py-1 text-[10px] font-black uppercase tracking-widest text-[#212120]">
+                <Sparkles className="h-3.5 w-3.5" />
+                AKUN PEMAIN &amp; KEUNTUNGAN BERLANGGANAN
+              </div>
+              <h1 className="font-display mt-5 text-3xl font-black uppercase leading-tight sm:text-4xl">
+                Satu Akun Google Untuk{' '}
+                <span className="text-[#E0FF4F]">Semua GOR &amp; Reward.</span>
+              </h1>
+              <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[#C5C5C4]">
+                Masuk 1-klik dengan akun Gmail Anda untuk melihat pesanan aktif, mengunggah bukti transfer, menikmati tarif Member Rutin, serta mengumpulkan Stamp Loyalitas di seluruh GOR mitra SmashCourt.
+              </p>
+            </div>
+            <div className="flex flex-col items-start justify-center border-t border-white/15 bg-[#282827] p-8 lg:col-span-4 lg:border-t-0 lg:border-l">
+              <UserCheck className="h-8 w-8 text-[#E0FF4F]" />
+              <div className="font-display mt-3 text-xs font-bold uppercase tracking-wider text-white">
+                Gratis &amp; Aktif Instan
+              </div>
+              <p className="mt-1 text-xs text-[#C5C5C4]">
+                Tanpa password baru, langsung terhubung lintas GOR.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  onRequestAuth(
+                    'Masuk dengan Google untuk membuka pesanan aktif, riwayat main & dompet voucher Anda.'
+                  )
+                }
+                className="font-display mt-6 inline-flex w-full items-center justify-between gap-2 rounded-full bg-[#E0FF4F] py-2 pr-2 pl-5 text-[11px] font-black uppercase tracking-wider text-[#212120] transition-colors hover:bg-[#BCD73C]"
+              >
+                <span>Login</span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#212120] text-[#E0FF4F]">
+                  <ArrowUpRight className="h-4 w-4" />
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* 4 Benefits Grid */}
+          <div className="mt-10">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#212120]/15 pb-4">
+              <div>
+                <span className="font-display text-[10px] font-bold uppercase tracking-widest text-[#00434A]">
+                  KENAPA HARUS PUNYA AKUN &amp; BERLANGGANAN?
+                </span>
+                <h2 className="font-display mt-1 text-2xl font-black uppercase text-[#212120]">
+                  Keuntungan Pemain Terdaftar &amp; Member
+                </h2>
+              </div>
+            </div>
+
+            <div className="mt-6 grid grid-cols-1 border-t border-l border-[#212120]/20 md:grid-cols-2">
+              {benefits.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.num}
+                    className="border-r border-b border-[#212120]/20 bg-white p-7 transition-colors hover:bg-[#EFF0EC]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-display bg-[#E0FF4F] px-2.5 py-1 text-xs font-black text-[#212120]">
+                        {item.num}
+                      </span>
+                      <Icon className="h-5 w-5 text-[#212120]" />
+                    </div>
+                    <h3 className="font-display mt-5 text-base font-extrabold uppercase text-[#212120]">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-[#4F4F4E]">
+                      {item.desc}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
       </div>
     );
   }
@@ -119,20 +212,20 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Player Profile Header */}
-      <div className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-slate-200 bg-white p-6">
+      <div className="flex flex-wrap items-center justify-between gap-6 rounded-none border border-[#212120]/15 bg-white p-6">
         <div>
           <p className="text-xs font-semibold text-emerald-700">
             Akun Google Terverifikasi · Lintas GOR
           </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#212120]">
             {currentUser.name}
           </h1>
-          <p className="mt-0.5 text-sm text-slate-500">{currentUser.email}</p>
+          <p className="mt-0.5 text-sm text-[#4F4F4E]">{currentUser.email}</p>
         </div>
 
         <form onSubmit={handleSaveWa} className="flex flex-wrap items-end gap-2">
           <div>
-            <label className="block text-xs font-semibold text-slate-600">
+            <label className="block text-xs font-semibold text-[#4F4F4E]">
               No. WhatsApp (Penautan Walk-in)
             </label>
             <input
@@ -140,13 +233,13 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
               value={waEdit}
               onChange={(e) => setWaEdit(e.target.value)}
               placeholder="0812xxxxxxxx"
-              className="mt-1 w-48 rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#0B1915] focus:outline-none"
+              className="mt-1 w-48 rounded-none border border-[#212120]/25 px-3 py-2 font-display text-xs text-[#212120] focus:border-[#212120] focus:outline-none"
             />
           </div>
           <button
             type="submit"
             disabled={savingWa}
-            className="rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-bold text-[#C5F82A] disabled:opacity-50"
+            className="rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F] disabled:opacity-50"
           >
             {savingWa ? 'Menyimpan...' : 'Simpan WA'}
           </button>
@@ -154,13 +247,13 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
       </div>
 
       {notice && (
-        <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
+        <div className="mt-4 rounded-none border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
           {notice}
         </div>
       )}
 
       {/* Segmented Tabs */}
-      <div className="mt-6 flex items-center gap-1 rounded-xl bg-slate-200/70 p-1 sm:w-fit">
+      <div className="mt-6 flex items-center gap-1 rounded-none bg-slate-200/70 p-1 sm:w-fit">
         {[
           { id: 'active', label: `Pesanan Aktif (${activeBookings.length})` },
           { id: 'history', label: `Riwayat Main (${historyBookings.length})` },
@@ -170,10 +263,10 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
             key={item.id}
             type="button"
             onClick={() => setTab(item.id as 'active' | 'history' | 'vouchers')}
-            className={`whitespace-nowrap rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+            className={`whitespace-nowrap rounded-none px-4 py-2 text-xs font-bold transition-colors ${
               tab === item.id
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-[#212120] shadow-xs'
+                : 'text-[#4F4F4E] hover:text-[#212120]'
             }`}
           >
             {item.label}
@@ -182,50 +275,50 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
       </div>
 
       {loading && !data ? (
-        <div className="mt-6 h-56 animate-pulse rounded-xl border border-slate-200 bg-white" />
+        <div className="mt-6 h-56 animate-pulse rounded-none border border-[#212120]/15 bg-white" />
       ) : tab === 'active' ? (
         <div className="mt-6 space-y-4">
           {activeBookings.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-10 text-center text-sm text-[#4F4F4E]">
               Tidak ada pesanan yang menunggu pembayaran saat ini.
             </div>
           ) : (
             activeBookings.map((b) => (
               <div
                 key={b.id}
-                className="rounded-xl border border-slate-200 bg-white p-5"
+                className="rounded-none border border-[#212120]/15 bg-white p-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
                   <div>
                     <div className="text-xs font-semibold text-amber-700">
                       Menunggu Konfirmasi / Pelunasan · Kode{' '}
-                      <span className="font-mono">{b.id}</span>
+                      <span className="font-display">{b.id}</span>
                     </div>
-                    <h3 className="mt-1 text-lg font-bold text-slate-900">
+                    <h3 className="mt-1 text-lg font-bold text-[#212120]">
                       {b.tenantName} — {b.courtName}
                     </h3>
-                    <p className="mt-0.5 text-xs text-slate-600">
+                    <p className="mt-0.5 text-xs text-[#4F4F4E]">
                       {b.date} ·{' '}
-                      <span className="font-mono tabular-nums">
+                      <span className="font-display tabular-nums">
                         {formatHourRange(b.startHour, b.endHour)}
                       </span>
                     </p>
                   </div>
                   <div className="text-right">
-                    <div className="text-xs text-slate-500">Sisa Bayar</div>
-                    <div className="font-mono text-xl font-extrabold tabular-nums text-slate-900">
+                    <div className="text-xs text-[#4F4F4E]">Sisa Bayar</div>
+                    <div className="font-display text-xl font-extrabold tabular-nums text-[#212120]">
                       {formatRp(Math.max(0, b.totalAmount - b.paidAmount))}
                     </div>
                   </div>
                 </div>
 
                 <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div className="space-y-1 text-xs text-slate-600">
-                    <div className="font-semibold text-slate-900">
+                  <div className="space-y-1 text-xs text-[#4F4F4E]">
+                    <div className="font-semibold text-[#212120]">
                       Rekening Tujuan Transfer:
                     </div>
                     {b.bankAccounts.map((acc) => (
-                      <div key={acc.accountNumber} className="font-mono">
+                      <div key={acc.accountNumber} className="font-display">
                         {acc.bankName} {acc.accountNumber} a.n. {acc.accountHolder}
                       </div>
                     ))}
@@ -242,7 +335,7 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#0B1915] px-4 py-2 text-xs font-bold text-[#C5F82A] transition-opacity hover:opacity-90">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F] transition-opacity hover:opacity-90">
                       <Upload className="h-3.5 w-3.5" />
                       {b.proofUrl ? 'Ganti Bukti Transfer' : 'Unggah Bukti Bayar'}
                       <input
@@ -263,7 +356,7 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                      className="rounded-none border border-[#212120]/25 px-4 py-2 text-xs font-semibold text-[#212120] hover:bg-[#FAFAFA]"
                     >
                       Kirim WA Admin
                     </a>
@@ -276,21 +369,21 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
       ) : tab === 'history' ? (
         <div className="mt-6 space-y-4">
           {historyBookings.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            <div className="rounded-none border border-[#212120]/15 bg-white p-10 text-center text-sm text-[#4F4F4E]">
               Belum ada riwayat bermain pada akun Google ini.
             </div>
           ) : (
             historyBookings.map((b) => (
               <div
                 key={b.id}
-                className="rounded-xl border border-slate-200 bg-white p-5"
+                className="rounded-none border border-[#212120]/15 bg-white p-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <span className="font-mono">{b.date}</span>
+                    <div className="flex items-center gap-2 text-xs text-[#4F4F4E]">
+                      <span className="font-display">{b.date}</span>
                       <span>·</span>
-                      <span className="font-mono tabular-nums">
+                      <span className="font-display tabular-nums">
                         {formatHourRange(b.startHour, b.endHour)}
                       </span>
                       <span>·</span>
@@ -304,12 +397,12 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
                         {b.status === 'paid' ? 'Lunas' : 'Menunggu / DP'}
                       </span>
                     </div>
-                    <h3 className="mt-1 text-base font-bold text-slate-900">
+                    <h3 className="mt-1 text-base font-bold text-[#212120]">
                       {b.tenantName} — {b.courtName}
                     </h3>
                   </div>
                   <div className="text-right">
-                    <div className="font-mono text-base font-extrabold tabular-nums text-slate-900">
+                    <div className="font-display text-base font-extrabold tabular-nums text-[#212120]">
                       {formatRp(b.totalAmount)}
                     </div>
                     {b.discountAmount > 0 && (
@@ -322,17 +415,17 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
 
                 {b.openBillItems.length > 0 && (
                   <div className="mt-3 border-t border-slate-100 pt-3">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#212120]">
                       <Receipt className="h-3.5 w-3.5 text-slate-400" />
                       Rincian Nota Kantin (Open Bill):
                     </div>
-                    <div className="mt-1.5 space-y-1 text-xs text-slate-600">
+                    <div className="mt-1.5 space-y-1 text-xs text-[#4F4F4E]">
                       {b.openBillItems.map((ob) => (
                         <div key={ob.id} className="flex justify-between">
                           <span>
                             {ob.qty}x {ob.itemName}
                           </span>
-                          <span className="font-mono tabular-nums">
+                          <span className="font-display tabular-nums">
                             {formatRp(ob.subtotal)}
                           </span>
                         </div>
@@ -348,27 +441,27 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Stamp Loyalty Cards */}
           <div className="space-y-4 lg:col-span-6">
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="text-base font-bold text-[#212120]">
               Kartu Stamp Loyalitas per GOR
             </h2>
             {data?.loyaltyByTenant.map((item) => (
               <div
                 key={item.tenantId}
-                className="rounded-xl border border-slate-200 bg-white p-5"
+                className="rounded-none border border-[#212120]/15 bg-white p-5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">
+                    <h3 className="text-sm font-bold text-[#212120]">
                       {item.tenantName}
                     </h3>
-                    <p className="mt-0.5 text-xs text-slate-600">
+                    <p className="mt-0.5 text-xs text-[#4F4F4E]">
                       Main {item.targetVisits}x lunas, booking berikutnya otomatis diskon{' '}
-                      <strong className="font-mono tabular-nums text-emerald-700">
+                      <strong className="font-display tabular-nums text-emerald-700">
                         {formatRp(item.rewardAmount)}
                       </strong>
                     </p>
                   </div>
-                  <span className="font-mono text-sm font-extrabold tabular-nums text-[#0B1915]">
+                  <span className="font-display text-sm font-extrabold tabular-nums text-[#212120]">
                     {item.paidVisits % item.targetVisits}/{item.targetVisits}
                   </span>
                 </div>
@@ -381,10 +474,10 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
                     return (
                       <div
                         key={idx}
-                        className={`flex h-9 flex-1 items-center justify-center rounded-lg border text-xs font-bold ${
+                        className={`flex h-9 flex-1 items-center justify-center rounded-none border text-xs font-bold ${
                           filled
-                            ? 'border-[#0B1915] bg-[#0B1915] text-[#C5F82A]'
-                            : 'border-slate-200 bg-slate-50 text-slate-400'
+                            ? 'border-[#212120] bg-[#212120] text-[#E0FF4F]'
+                            : 'border-[#212120]/15 bg-[#FAFAFA] text-slate-400'
                         }`}
                       >
                         {filled ? <CheckCircle2 className="h-4 w-4" /> : idx + 1}
@@ -398,7 +491,7 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
                     Reward siap digunakan otomatis pada pesanan Anda berikutnya di GOR ini!
                   </p>
                 ) : (
-                  <p className="mt-2.5 text-xs text-slate-500">
+                  <p className="mt-2.5 text-xs text-[#4F4F4E]">
                     Sisa {item.remainingForReward}x kunjungan lunas lagi untuk klaim diskon otomatis.
                   </p>
                 )}
@@ -408,31 +501,31 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
 
           {/* Voucher Wallet */}
           <div className="space-y-4 lg:col-span-6">
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="text-base font-bold text-[#212120]">
               Dompet Voucher Tenant
             </h2>
             {data?.walletVouchers.map((v) => (
               <div
                 key={v.id}
-                className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5"
+                className="flex items-start justify-between gap-4 rounded-none border border-[#212120]/15 bg-white p-5"
               >
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                  <div className="flex items-center gap-2 text-xs text-[#4F4F4E]">
                     <Ticket className="h-3.5 w-3.5 text-emerald-600" />
                     <span>{v.tenantName}</span>
                     <span>·</span>
                     <span>Sisa kuota akun: {v.remainingQuota}x</span>
                   </div>
-                  <div className="mt-1 font-mono text-lg font-extrabold text-slate-900">
+                  <div className="mt-1 font-display text-lg font-extrabold text-[#212120]">
                     {v.code}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-600">{v.title}</p>
-                  <p className="mt-1 font-mono text-[11px] text-slate-500">
+                  <p className="mt-0.5 text-xs text-[#4F4F4E]">{v.title}</p>
+                  <p className="mt-1 font-display text-[11px] text-[#4F4F4E]">
                     Berlaku {String(v.validStartHour).padStart(2, '0')}:00–
                     {String(v.validEndHour).padStart(2, '0')}:00 · Min. {v.minHours} jam
                   </p>
                 </div>
-                <div className="shrink-0 text-right font-mono text-sm font-extrabold text-emerald-700">
+                <div className="shrink-0 text-right font-display text-sm font-extrabold text-emerald-700">
                   {v.discountType === 'percent'
                     ? `-${v.discountValue}%`
                     : `-${formatRp(v.discountValue)}`}

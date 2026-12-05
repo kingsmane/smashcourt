@@ -115,16 +115,16 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       aria-modal="true"
       aria-labelledby="google-auth-title"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+      <div className="w-full max-w-lg rounded-none border border-[#212120]/15 bg-white p-6 shadow-xl">
+        <div className="flex items-start justify-between gap-4 border-b border-[#212120]/15 pb-4">
           <div>
             <h2
               id="google-auth-title"
-              className="text-lg font-bold tracking-tight text-slate-900"
+              className="text-lg font-bold tracking-tight text-[#212120]"
             >
               Lanjutkan dengan Google (Gmail)
             </h2>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-[#4F4F4E]">
               {promptReason ||
                 'Satu akun untuk riwayat bermain lintas GOR, dompet voucher, dan stamp loyalitas.'}
             </p>
@@ -132,7 +132,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="rounded-none p-2 text-[#4F4F4E] transition-colors hover:bg-[#EFF0EC] hover:text-[#212120]"
             aria-label="Tutup"
           >
             <X className="h-5 w-5" />
@@ -140,29 +140,29 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
         </div>
 
         {error && (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+          <div className="mt-4 rounded-none border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
             {error}
           </div>
         )}
 
         <div className="mt-4">
-          <p className="text-xs font-semibold text-slate-500">
+          <p className="text-xs font-semibold text-[#4F4F4E]">
             Pilih Akun Google (1-Klik)
           </p>
-          <div className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
+          <div className="mt-2 divide-y divide-slate-100 rounded-none border border-[#212120]/15">
             {QUICK_ACCOUNTS.map((acc) => (
               <button
                 key={acc.email}
                 type="button"
                 disabled={loading}
                 onClick={() => handleLogin(acc)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 disabled:opacity-50"
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FAFAFA] disabled:opacity-50"
               >
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-slate-900">
+                  <div className="truncate text-sm font-semibold text-[#212120]">
                     {acc.label}
                   </div>
-                  <div className="truncate text-xs text-slate-500">
+                  <div className="truncate text-xs text-[#4F4F4E]">
                     {acc.sub}
                   </div>
                 </div>
@@ -174,9 +174,9 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
 
         <form
           onSubmit={handleCustomSubmit}
-          className="mt-5 border-t border-slate-200 pt-4"
+          className="mt-5 border-t border-[#212120]/15 pt-4"
         >
-          <p className="text-xs font-semibold text-slate-500">
+          <p className="text-xs font-semibold text-[#4F4F4E]">
             Atau Daftar / Masuk dengan Gmail Lain
           </p>
           <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -186,32 +186,32 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               placeholder="nama@gmail.com"
               value={customEmail}
               onChange={(e) => setCustomEmail(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0B1915] focus:outline-none sm:col-span-2"
+              className="rounded-none border border-[#212120]/25 px-3 py-2 text-sm text-[#212120] focus:border-[#212120] focus:outline-none sm:col-span-2"
             />
             <input
               type="text"
               placeholder="Nama Lengkap"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0B1915] focus:outline-none"
+              className="rounded-none border border-[#212120]/25 px-3 py-2 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
             />
             <input
               type="tel"
               placeholder="No. WhatsApp (08...)"
               value={customWa}
               onChange={(e) => setCustomWa(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0B1915] focus:outline-none"
+              className="rounded-none border border-[#212120]/25 px-3 py-2 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
             />
           </div>
           <div className="mt-3 flex items-center justify-between gap-3">
-            <span className="flex items-center gap-1.5 text-xs text-slate-500">
+            <span className="flex items-center gap-1.5 text-xs text-[#4F4F4E]">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
               No. WA otomatis menautkan riwayat walk-in
             </span>
             <button
               type="submit"
               disabled={loading}
-              className="shrink-0 whitespace-nowrap rounded-lg bg-[#0B1915] px-4 py-2 text-sm font-semibold text-[#C5F82A] transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="shrink-0 whitespace-nowrap rounded-none bg-[#212120] px-4 py-2 text-sm font-semibold text-[#E0FF4F] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {loading ? 'Memproses...' : 'Masuk Gmail'}
             </button>

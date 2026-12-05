@@ -247,7 +247,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
   if (loading && !workspace) {
     return (
       <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6">
-        <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white" />
+        <div className="h-96 animate-pulse rounded-none border border-[#212120]/15 bg-white" />
       </div>
     );
   }
@@ -261,7 +261,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
   const getSlotColor = (b: Booking) => {
     if (b.bookingType === 'mabar') {
-      return 'border-[#0B1915] bg-[#0B1915] text-[#C5F82A]';
+      return 'border-[#212120] bg-[#212120] text-[#E0FF4F]';
     }
     if (b.bookingType === 'member') {
       return 'border-blue-400 bg-blue-100 text-blue-950';
@@ -283,14 +283,25 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
-      {/* Top Contextual Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
+    <div className="min-h-[calc(100vh-80px)] bg-[#EFF0EC] pb-12">
+      {/* Dedicated Cashier App Top Bar */}
+      <div className="border-b border-[#212120] bg-[#212120] text-white">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="bg-[#E0FF4F] px-3 py-1 font-display text-xs font-black uppercase tracking-wider text-[#212120]">
+              APP KASIR
+            </span>
+            <div>
+              <h1 className="font-display text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                Kasir Lapangan &amp; POS Kantin
+              </h1>
+              <p className="text-xs text-[#C5C5C4] sm:text-sm">
+                Klik / seret kotak kosong untuk booking 3 klik · Klik sesi terisi untuk Open Bill Kantin
+              </p>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-              Kasir 1-Layar & POS Kantin
-            </h1>
             <select
               value={selectedTenantId}
               onChange={(e) => {
@@ -298,7 +309,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 setActiveBookingId(null);
               }}
               aria-label="Pilih GOR Tenant"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-[#0B1915] focus:outline-none"
+              className="border border-white/25 bg-[#282827] px-4 py-2.5 text-sm font-semibold text-white focus:border-[#E0FF4F] focus:outline-none"
             >
               {tenantList.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -306,62 +317,58 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 </option>
               ))}
             </select>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Klik atau seret (drag) kotak kosong untuk input booking dalam 3 klik · Klik jadwal terisi untuk membuka Open Bill Kantin
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5">
-            <Calendar className="h-4 w-4 text-slate-500" />
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="text-sm font-semibold text-slate-900 focus:outline-none"
-            />
+            <div className="flex items-center gap-2 border border-white/25 bg-[#282827] px-3.5 py-2">
+              <Calendar className="h-4 w-4 text-[#E0FF4F]" />
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="bg-transparent text-sm font-semibold text-white focus:outline-none"
+              />
+            </div>
           </div>
         </div>
       </div>
 
+      <div className="mx-auto max-w-[1440px] px-4 pt-6 sm:px-6">
       {toast && (
-        <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900">
+        <div className="mb-4 border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-950 shadow-xs">
           {toast}
         </div>
       )}
 
-      {/* 4-column Clean Operational Metrics Row */}
-      <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
-          <div className="text-xs font-medium text-slate-500">Omzet Masuk ({date})</div>
-          <div className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-900">
+      {/* 4-column High-Legibility Operational KPI Row */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="border border-[#212120]/15 border-l-4 border-l-[#212120] bg-white px-5 py-4 shadow-xs">
+          <div className="text-sm font-medium text-[#4F4F4E]">Omzet Masuk ({date})</div>
+          <div className="mt-1.5 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
             {formatRp(workspace.metrics.todayRevenue)}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
-          <div className="text-xs font-medium text-slate-500">Total Sesi Hari Ini</div>
-          <div className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-900">
+        <div className="border border-[#212120]/15 border-l-4 border-l-[#00434A] bg-white px-5 py-4 shadow-xs">
+          <div className="text-sm font-medium text-[#4F4F4E]">Total Sesi Hari Ini</div>
+          <div className="mt-1.5 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
             {workspace.metrics.todayBookingCount} Jadwal
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
-          <div className="text-xs font-medium text-slate-500">Lapangan Aktif</div>
-          <div className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-900">
+        <div className="border border-[#212120]/15 border-l-4 border-l-[#198754] bg-white px-5 py-4 shadow-xs">
+          <div className="text-sm font-medium text-[#4F4F4E]">Lapangan Aktif</div>
+          <div className="mt-1.5 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
             {workspace.metrics.activeCourtsCount} / {workspace.courts.length}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
-          <div className="text-xs font-medium text-slate-500">Menunggu Konfirmasi Transfer</div>
-          <div className="mt-1 flex items-center justify-between">
-            <span className="font-mono text-xl font-extrabold tabular-nums text-amber-700">
+        <div className="border border-[#212120]/15 border-l-4 border-l-amber-500 bg-white px-5 py-4 shadow-xs">
+          <div className="text-sm font-medium text-[#4F4F4E]">Menunggu Konfirmasi</div>
+          <div className="mt-1.5 flex items-center justify-between">
+            <span className="font-sans text-2xl font-extrabold tabular-nums text-amber-700">
               {workspace.metrics.waitingCount} Pesanan
             </span>
             {workspace.pendingConfirmations[0] && (
               <button
                 type="button"
                 onClick={() => setActiveBookingId(workspace.pendingConfirmations[0].id)}
-                className="text-xs font-semibold text-[#0B1915] underline"
+                className="bg-[#212120] px-3 py-1 text-xs font-bold text-[#E0FF4F] hover:bg-[#00434A]"
               >
                 Periksa
               </button>
@@ -374,9 +381,9 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       <div className="mt-5 grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="xl:col-span-8">
           {/* Legend */}
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4F4F4E]">
             <div className="flex flex-wrap items-center gap-4">
-              <span className="font-semibold text-slate-500">Abu-abu: Kosong</span>
+              <span className="font-semibold text-[#4F4F4E]">Abu-abu: Kosong</span>
               <span aria-hidden="true">·</span>
               <span className="font-semibold text-amber-700">Kuning: DP / Cek Transfer</span>
               <span aria-hidden="true">·</span>
@@ -384,13 +391,13 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
               <span aria-hidden="true">·</span>
               <span className="font-semibold text-blue-700">Biru: Member Rutin</span>
               <span aria-hidden="true">·</span>
-              <span className="font-semibold text-slate-900">Gelap: Sesi Mabar</span>
+              <span className="font-semibold text-[#212120]">Gelap: Sesi Mabar</span>
             </div>
-            <span className="text-slate-500">Paket {workspace.plan.name}</span>
+            <span className="text-[#4F4F4E]">Paket {workspace.plan.name}</span>
           </div>
 
           <div
-            className="matrix-scroll overflow-x-auto rounded-xl border border-slate-200 bg-white select-none"
+            className="matrix-scroll overflow-x-auto rounded-none border border-[#212120]/15 bg-white select-none"
             onMouseUp={() => {
               if (dragState) {
                 const court = workspace.courts.find((c) => c.id === dragState.courtId);
@@ -406,14 +413,14 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
           >
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-200 bg-[#0B1915] text-white">
-                  <th className="sticky left-0 z-10 min-w-[160px] bg-[#0B1915] px-4 py-3 text-xs font-semibold">
+                <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                  <th className="sticky left-0 z-10 min-w-[160px] bg-[#212120] px-4 py-3 text-xs font-semibold">
                     Lapangan
                   </th>
                   {hours.map((h) => (
                     <th
                       key={h}
-                      className="min-w-[82px] px-2 py-3 text-center font-mono text-xs font-medium tabular-nums text-slate-200"
+                      className="min-w-[82px] px-2 py-3 text-center font-sans text-xs font-medium tabular-nums text-slate-200"
                     >
                       {String(h).padStart(2, '0')}:00
                     </th>
@@ -424,14 +431,14 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 {workspace.courts.map((court) => {
                   const screen = workspace.screens.find((s) => s.courtId === court.id);
                   return (
-                    <tr key={court.id} className="hover:bg-slate-50/50">
-                      <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-4 py-3">
+                    <tr key={court.id} className="hover:bg-[#FAFAFA]/50">
+                      <td className="sticky left-0 z-10 border-r border-[#212120]/15 bg-white px-4 py-3">
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <div className="text-sm font-bold text-slate-900">
+                            <div className="text-sm font-bold text-[#212120]">
                               {court.name}
                             </div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="text-xs text-[#4F4F4E]">
                               {floorTypeLabel(court.floorType)} ·{' '}
                               {court.status === 'active' ? 'Aktif' : 'Perbaikan'}
                             </div>
@@ -447,7 +454,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                                   screen.deviceToken
                                 )
                               }
-                              className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0B1915]"
+                              className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-[#EFF0EC] hover:text-[#212120]"
                             >
                               <MonitorPlay className="h-4 w-4" />
                             </button>
@@ -459,7 +466,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         if (court.status !== 'active') {
                           return (
                             <td key={h} className="border-r border-slate-100 p-1">
-                              <div className="flex h-14 items-center justify-center rounded-lg bg-slate-100 text-[10px] text-slate-400">
+                              <div className="flex h-14 items-center justify-center rounded-none bg-[#EFF0EC] text-xs text-slate-400">
                                 Perbaikan
                               </div>
                             </td>
@@ -478,17 +485,17 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setActiveBookingId(booking.id)}
-                                className={`flex h-14 w-full flex-col justify-center rounded-lg border px-2 text-left transition-all ${getSlotColor(
+                                className={`flex h-14 w-full flex-col justify-center rounded-none border px-2 text-left transition-all ${getSlotColor(
                                   booking
-                                )} ${isSelected ? 'ring-2 ring-[#0B1915] ring-offset-1' : ''}`}
+                                )} ${isSelected ? 'ring-2 ring-[#212120] ring-offset-1' : ''}`}
                               >
-                                <div className="truncate text-[11px] font-bold">
+                                <div className="truncate text-xs font-bold">
                                   {isStart ? booking.customerName : '↳ Lanjut'}
                                 </div>
-                                <div className="flex items-center justify-between gap-1 text-[10px] opacity-85">
+                                <div className="flex items-center justify-between gap-1 text-xs opacity-85">
                                   <span className="truncate">{getStatusText(booking)}</span>
                                   {booking.openBillItems.length > 0 && isStart && (
-                                    <span className="font-mono font-bold">+POS</span>
+                                    <span className="font-sans font-bold">+POS</span>
                                   )}
                                 </div>
                               </button>
@@ -526,10 +533,10 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                                   endHour: Math.min(workspace.tenant.closeHour, h + 1),
                                 });
                               }}
-                              className={`flex h-14 w-full items-center justify-center rounded-lg border text-[11px] font-medium transition-colors ${
+                              className={`flex h-14 w-full items-center justify-center rounded-none border text-xs font-medium transition-colors ${
                                 inDrag
-                                  ? 'border-[#0B1915] bg-[#C5F82A] font-bold text-[#0B1915]'
-                                  : 'border-slate-200 bg-slate-50 text-slate-400 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-700'
+                                  ? 'border-[#212120] bg-[#E0FF4F] font-bold text-[#212120]'
+                                  : 'border-[#212120]/15 bg-[#FAFAFA] text-slate-400 hover:border-[#212120]/25 hover:bg-[#EFF0EC] hover:text-[#212120]'
                               }`}
                             >
                               {inDrag ? 'Pilih' : '+'}
@@ -547,28 +554,28 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
         {/* Right Column: Active Court Open Bill + Mini POS Kantin + Settlement */}
         <div className="xl:col-span-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="rounded-none border border-[#212120]/15 bg-white p-5">
             {!activeBooking ? (
               <div className="py-8 text-center">
                 <ShoppingBag className="mx-auto h-8 w-8 text-slate-300" />
-                <h2 className="mt-3 text-sm font-bold text-slate-900">
+                <h2 className="mt-3 text-sm font-bold text-[#212120]">
                   Open Bill & POS Kantin
                 </h2>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-[#4F4F4E]">
                   Klik salah satu jadwal terisi di matriks untuk membuka nota aktif lapangan, tambah kok/minuman, verifikasi transfer, atau split bill.
                 </p>
               </div>
             ) : (
               <div className="space-y-4">
                 {/* Booking Header */}
-                <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3">
+                <div className="flex items-start justify-between gap-2 border-b border-[#212120]/15 pb-3">
                   <div>
-                    <div className="text-base font-extrabold text-slate-900">
+                    <div className="text-base font-extrabold text-[#212120]">
                       {activeBooking.customerName}
                     </div>
-                    <div className="mt-0.5 text-xs text-slate-500">
+                    <div className="mt-0.5 text-xs text-[#4F4F4E]">
                       {workspace.courts.find((c) => c.id === activeBooking.courtId)?.name} ·{' '}
-                      <span className="font-mono tabular-nums">
+                      <span className="font-sans tabular-nums">
                         {formatHourRange(activeBooking.startHour, activeBooking.endHour)}
                       </span>{' '}
                       · {activeBooking.customerPhone || 'Walk-in'}
@@ -591,7 +598,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
                 {/* Approve Manual Transfer Banner */}
                 {activeBooking.status === 'waiting_confirmation' && (
-                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5">
+                  <div className="rounded-none border border-amber-300 bg-amber-50 p-3.5">
                     <div className="text-xs font-bold text-amber-950">
                       Menunggu Verifikasi Pembayaran Manual
                     </div>
@@ -602,13 +609,13 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                       <img
                         src={activeBooking.proofUrl}
                         alt="Bukti Transfer"
-                        className="mt-2 max-h-32 rounded-lg border border-amber-200 object-contain"
+                        className="mt-2 max-h-32 rounded-none border border-amber-200 object-contain"
                       />
                     )}
                     <button
                       type="button"
                       onClick={() => handleSettlePayment('approve_manual')}
-                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B1915] px-3 py-2 text-xs font-bold text-[#C5F82A]"
+                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-none bg-[#212120] px-3 py-2 text-xs font-bold text-[#E0FF4F]"
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       Approve & Aktifkan Jadwal
@@ -618,14 +625,14 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
                 {/* Mabar Participant Tracker */}
                 {activeBooking.bookingType === 'mabar' && (
-                  <div className="border-b border-slate-200 pb-4">
-                    <div className="flex items-center justify-between text-xs font-bold text-slate-900">
+                  <div className="border-b border-[#212120]/15 pb-4">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#212120]">
                       <span className="flex items-center gap-1.5">
                         <Users className="h-4 w-4" />
                         Peserta Mabar ({activeBooking.mabarParticipants.length}/
                         {activeBooking.mabarQuota})
                       </span>
-                      <span className="font-mono tabular-nums text-slate-600">
+                      <span className="font-sans tabular-nums text-[#4F4F4E]">
                         {formatRp(activeBooking.mabarFeePerPerson ?? 35000)}/orang
                       </span>
                     </div>
@@ -633,16 +640,16 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                       {activeBooking.mabarParticipants.map((mp) => (
                         <div
                           key={mp.id}
-                          className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+                          className="flex items-center justify-between rounded-none border border-[#212120]/15 px-3 py-1.5 text-xs"
                         >
-                          <span className="font-medium text-slate-800">{mp.name}</span>
+                          <span className="font-medium text-[#212120]">{mp.name}</span>
                           <button
                             type="button"
                             onClick={() => handleToggleMabarPaid(mp.id)}
                             className={`rounded-md px-2 py-0.5 font-semibold ${
                               mp.paid
                                 ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-100 text-slate-600 hover:bg-amber-100'
+                                : 'bg-[#EFF0EC] text-[#4F4F4E] hover:bg-amber-100'
                             }`}
                           >
                             {mp.paid ? 'Lunas' : 'Tandai Bayar'}
@@ -656,11 +663,11 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         placeholder="Tambah pemain mabar..."
                         value={newMabarName}
                         onChange={(e) => setNewMabarName(e.target.value)}
-                        className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-[#0B1915] focus:outline-none"
+                        className="flex-1 rounded-none border border-[#212120]/25 px-2.5 py-1.5 text-xs focus:border-[#212120] focus:outline-none"
                       />
                       <button
                         type="submit"
-                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                        className="rounded-none bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
                       >
                         Tambah
                       </button>
@@ -669,46 +676,46 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 )}
 
                 {/* Open Bill Itemized Summary */}
-                <div className="space-y-1.5 border-b border-slate-200 pb-3 text-xs">
-                  <div className="flex justify-between text-slate-600">
+                <div className="space-y-1.5 border-b border-[#212120]/15 pb-3 text-xs">
+                  <div className="flex justify-between text-[#4F4F4E]">
                     <span>Sewa Lapangan</span>
-                    <span className="font-mono font-medium tabular-nums text-slate-900">
+                    <span className="font-display font-medium tabular-nums text-[#212120]">
                       {formatRp(activeBooking.baseAmount)}
                     </span>
                   </div>
                   {activeBooking.discountAmount > 0 && (
                     <div className="flex justify-between text-emerald-700">
                       <span>Diskon ({activeBooking.voucherCode || 'Loyalitas'})</span>
-                      <span className="font-mono tabular-nums">
+                      <span className="font-sans tabular-nums">
                         -{formatRp(activeBooking.discountAmount)}
                       </span>
                     </div>
                   )}
                   {activeBooking.openBillItems.map((ob) => (
-                    <div key={ob.id} className="flex justify-between text-slate-600">
+                    <div key={ob.id} className="flex justify-between text-[#4F4F4E]">
                       <span>
                         {ob.qty}x {ob.itemName}
                       </span>
-                      <span className="font-mono tabular-nums text-slate-900">
+                      <span className="font-sans tabular-nums text-[#212120]">
                         {formatRp(ob.subtotal)}
                       </span>
                     </div>
                   ))}
-                  <div className="flex justify-between border-t border-slate-100 pt-2 text-sm font-extrabold text-slate-900">
+                  <div className="flex justify-between border-t border-slate-100 pt-2 text-sm font-extrabold text-[#212120]">
                     <span>Total Nota</span>
-                    <span className="font-mono tabular-nums">
+                    <span className="font-sans tabular-nums">
                       {formatRp(activeBooking.totalAmount)}
                     </span>
                   </div>
                   <div className="flex justify-between text-xs">
-                    <span className="text-slate-500">Sudah Dibayar</span>
-                    <span className="font-mono font-semibold tabular-nums text-emerald-700">
+                    <span className="text-[#4F4F4E]">Sudah Dibayar</span>
+                    <span className="font-sans font-semibold tabular-nums text-emerald-700">
                       {formatRp(activeBooking.paidAmount)}
                     </span>
                   </div>
                   <div className="flex justify-between text-xs font-bold">
-                    <span className="text-slate-700">Sisa Tagihan</span>
-                    <span className="font-mono tabular-nums text-red-700">
+                    <span className="text-[#212120]">Sisa Tagihan</span>
+                    <span className="font-sans tabular-nums text-red-700">
                       {formatRp(Math.max(0, activeBooking.totalAmount - activeBooking.paidAmount))}
                     </span>
                   </div>
@@ -717,19 +724,19 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 {/* Mini POS Kantin Quick Add */}
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">
+                    <span className="text-xs font-bold text-[#212120]">
                       Mini POS Kantin (Gabung Nota)
                     </span>
-                    <span className="text-[11px] text-slate-500">1-Klik Tambah</span>
+                    <span className="text-xs text-[#4F4F4E]">1-Klik Tambah</span>
                   </div>
 
                   {posUpgradePrompt && (
-                    <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                    <div className="mt-2 rounded-none border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                       <p>{posUpgradePrompt}</p>
                       <button
                         type="button"
                         onClick={() => onOpenOwnerUpgrade(workspace.tenant.id)}
-                        className="mt-2 rounded-md bg-[#0B1915] px-3 py-1.5 font-bold text-[#C5F82A]"
+                        className="mt-2 rounded-md bg-[#212120] px-3 py-1.5 font-bold text-[#E0FF4F]"
                       >
                         Upgrade Paket Sekarang
                       </button>
@@ -742,18 +749,18 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => handleAddPosItem(item.id)}
-                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left text-xs transition-colors hover:border-[#0B1915] hover:bg-slate-50"
+                        className="flex items-center justify-between rounded-none border border-[#212120]/15 px-3 py-2 text-left text-xs transition-colors hover:border-[#212120] hover:bg-[#FAFAFA]"
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-semibold text-slate-900">
+                          <div className="truncate font-semibold text-[#212120]">
                             {item.name}
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-xs text-[#4F4F4E]">
                             Stok {item.stock} {item.unit}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
-                          <span className="font-mono font-bold tabular-nums text-slate-900">
+                          <span className="font-sans font-bold tabular-nums text-[#212120]">
                             {formatRp(item.price)}
                           </span>
                           <Plus className="h-3.5 w-3.5 text-emerald-700" />
@@ -764,8 +771,8 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 </div>
 
                 {/* Mixed Settlement + Split Bill */}
-                <div className="border-t border-slate-200 pt-3">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
+                <div className="border-t border-[#212120]/15 pt-3">
+                  <div className="flex items-center justify-between text-xs text-[#4F4F4E]">
                     <span>Kalkulator Split Bill</span>
                     <div className="flex items-center gap-1.5">
                       <input
@@ -774,10 +781,10 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         max={12}
                         value={splitCount}
                         onChange={(e) => setSplitCount(Math.max(2, Number(e.target.value) || 2))}
-                        className="w-12 rounded border border-slate-300 px-1.5 py-0.5 text-center font-mono text-xs"
+                        className="w-12 rounded border border-[#212120]/25 px-1.5 py-0.5 text-center font-sans text-xs"
                       />
                       <span>orang =</span>
-                      <span className="font-mono font-bold tabular-nums text-slate-900">
+                      <span className="font-sans font-bold tabular-nums text-[#212120]">
                         {formatRp(Math.ceil(activeBooking.totalAmount / splitCount))}/org
                       </span>
                     </div>
@@ -790,12 +797,12 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                           type="number"
                           value={payAmount}
                           onChange={(e) => setPayAmount(Number(e.target.value) || 0)}
-                          className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-semibold tabular-nums"
+                          className="rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-xs font-semibold tabular-nums"
                         />
                         <select
                           value={payMethod}
                           onChange={(e) => setPayMethod(e.target.value)}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                          className="rounded-none border border-[#212120]/25 bg-white px-2.5 py-2 text-xs font-semibold"
                         >
                           <option value="cash">Tunai Kasir</option>
                           <option value="static_qris">QRIS Kasir</option>
@@ -806,7 +813,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSettlePayment()}
-                        className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0B1915] px-4 py-2.5 text-xs font-bold text-[#C5F82A] transition-opacity hover:opacity-90"
+                        className="flex w-full items-center justify-center gap-2 rounded-none bg-[#212120] px-4 py-2.5 text-xs font-bold text-[#E0FF4F] transition-opacity hover:opacity-90"
                       >
                         <CreditCard className="h-4 w-4" />
                         Terima Pembayaran ({formatRp(payAmount)})
@@ -827,34 +834,34 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+          <div className="w-full max-w-lg rounded-none border border-[#212120]/15 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between border-b border-[#212120]/15 pb-3">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">
+                <h2 className="text-lg font-bold text-[#212120]">
                   Input Jadwal Cepat — {bookingModal.court.name}
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#4F4F4E]">
                   {date} · {floorTypeLabel(bookingModal.court.floorType)}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setBookingModal(null)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                className="rounded-none p-1.5 text-[#4F4F4E] hover:bg-[#EFF0EC]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {modalError && (
-              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div className="mt-3 rounded-none border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
                 {modalError}
               </div>
             )}
 
             <form onSubmit={handleCreateQuickBooking} className="mt-4 space-y-3.5">
               {/* 3 Badminton Booking Schemes */}
-              <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-slate-100 p-1">
+              <div className="grid grid-cols-3 gap-1.5 rounded-none bg-[#EFF0EC] p-1">
                 {[
                   { id: 'regular', label: 'Sewa Reguler' },
                   { id: 'member', label: 'Member Rutin' },
@@ -871,8 +878,8 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                     }
                     className={`rounded-md py-1.5 text-xs font-bold transition-colors ${
                       quickForm.bookingType === tab.id
-                        ? 'bg-[#0B1915] text-[#C5F82A]'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#212120] text-[#E0FF4F]'
+                        : 'text-[#4F4F4E] hover:text-[#212120]'
                     }`}
                   >
                     {tab.label}
@@ -882,7 +889,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Jam Mulai</label>
+                  <label className="text-xs font-semibold text-[#212120]">Jam Mulai</label>
                   <select
                     value={bookingModal.startHour}
                     onChange={(e) => {
@@ -893,7 +900,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         endHour: Math.max(sh + 1, bookingModal.endHour),
                       });
                     }}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 bg-white px-3 py-2 font-sans text-xs"
                   >
                     {hours.map((h) => (
                       <option key={h} value={h}>
@@ -903,7 +910,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Jam Selesai</label>
+                  <label className="text-xs font-semibold text-[#212120]">Jam Selesai</label>
                   <select
                     value={bookingModal.endHour}
                     onChange={(e) =>
@@ -912,7 +919,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         endHour: Number(e.target.value),
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 bg-white px-3 py-2 font-sans text-xs"
                   >
                     {hours
                       .map((h) => h + 1)
@@ -928,7 +935,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-[#212120]">
                     Nama Penyewa / Grup
                   </label>
                   <input
@@ -939,11 +946,11 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                       setQuickForm({ ...quickForm, customerName: e.target.value })
                     }
                     placeholder="Contoh: Grup Pak Budi"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0B1915] focus:outline-none"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 text-sm focus:border-[#212120] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-[#212120]">
                     No. WA (taut otomatis ke Gmail)
                   </label>
                   <input
@@ -953,14 +960,14 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                       setQuickForm({ ...quickForm, customerPhone: e.target.value })
                     }
                     placeholder="0812xxxxxxxx"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0B1915] focus:outline-none"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 text-sm focus:border-[#212120] focus:outline-none"
                   />
                 </div>
               </div>
 
               {quickForm.bookingType === 'member' && (
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-[#212120]">
                     Kunci Jadwal Rutin Mingguan (Recurring)
                   </label>
                   <select
@@ -971,7 +978,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         recurringWeeks: Number(e.target.value),
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 bg-white px-3 py-2 text-xs font-semibold"
                   >
                     <option value={4}>4 Minggu (1 Bulan Penuh)</option>
                     <option value={8}>8 Minggu (2 Bulan)</option>
@@ -982,7 +989,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
               {quickForm.bookingType === 'mabar' && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-[#212120]">
                       Kuota Pemain Mabar
                     </label>
                     <input
@@ -996,11 +1003,11 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                           mabarQuota: Number(e.target.value) || 8,
                         })
                       }
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                      className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-xs"
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-[#212120]">
                       Iuran per Kepala (Rp)
                     </label>
                     <input
@@ -1013,7 +1020,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                           mabarFeePerPerson: Number(e.target.value) || 35000,
                         })
                       }
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                      className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-xs"
                     />
                   </div>
                 </div>
@@ -1021,22 +1028,22 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
               {/* Live Dynamic Price Quote */}
               {quickQuote && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                <div className="rounded-none border border-[#212120]/15 bg-[#FAFAFA] p-3 text-xs">
                   <div className="space-y-1">
                     {quickQuote.breakdown.map((b) => (
-                      <div key={b.hour} className="flex justify-between text-slate-600">
+                      <div key={b.hour} className="flex justify-between text-[#4F4F4E]">
                         <span>
                           {b.label} · {b.tier}
                         </span>
-                        <span className="font-mono tabular-nums text-slate-900">
+                        <span className="font-sans tabular-nums text-[#212120]">
                           {formatRp(b.rate)}
                         </span>
                       </div>
                     ))}
                   </div>
-                  <div className="mt-2 flex justify-between border-t border-slate-200 pt-2 text-sm font-extrabold text-slate-900">
+                  <div className="mt-2 flex justify-between border-t border-[#212120]/15 pt-2 text-sm font-extrabold text-[#212120]">
                     <span>Total Tarif Lapangan</span>
-                    <span className="font-mono tabular-nums">
+                    <span className="font-sans tabular-nums">
                       {formatRp(quickQuote.baseAmount)}
                     </span>
                   </div>
@@ -1045,7 +1052,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Status Bayar</label>
+                  <label className="text-xs font-semibold text-[#212120]">Status Bayar</label>
                   <select
                     value={quickForm.status}
                     onChange={(e) =>
@@ -1054,7 +1061,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         status: e.target.value as 'paid' | 'dp' | 'waiting_confirmation',
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 bg-white px-3 py-2 text-xs font-semibold"
                   >
                     <option value="paid">Lunas Sekarang</option>
                     <option value="dp">DP Sebagian</option>
@@ -1062,13 +1069,13 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Metode Bayar</label>
+                  <label className="text-xs font-semibold text-[#212120]">Metode Bayar</label>
                   <select
                     value={quickForm.paymentMethod}
                     onChange={(e) =>
                       setQuickForm({ ...quickForm, paymentMethod: e.target.value })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 bg-white px-3 py-2 text-xs font-semibold"
                   >
                     <option value="cash">Tunai Kasir</option>
                     <option value="static_qris">QRIS Kasir</option>
@@ -1080,7 +1087,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
               {quickForm.status === 'dp' && (
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Nominal DP (Rp)</label>
+                  <label className="text-xs font-semibold text-[#212120]">Nominal DP (Rp)</label>
                   <input
                     type="number"
                     value={quickForm.paidAmount}
@@ -1090,7 +1097,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                         paidAmount: Number(e.target.value) || 0,
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                    className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-xs"
                   />
                 </div>
               )}
@@ -1099,14 +1106,14 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setBookingModal(null)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+                  className="rounded-none border border-[#212120]/25 px-4 py-2 text-xs font-semibold text-[#212120]"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={modalBusy}
-                  className="rounded-lg bg-[#0B1915] px-5 py-2 text-xs font-bold text-[#C5F82A] disabled:opacity-50"
+                  className="rounded-none bg-[#212120] px-5 py-2 text-xs font-bold text-[#E0FF4F] disabled:opacity-50"
                 >
                   {modalBusy ? 'Menyimpan...' : 'Simpan Jadwal'}
                 </button>
@@ -1115,6 +1122,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };
