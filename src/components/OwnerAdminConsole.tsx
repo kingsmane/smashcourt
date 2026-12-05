@@ -13,8 +13,10 @@ import {
   Users,
 } from 'lucide-react';
 import { api, floorTypeLabel, formatRp } from '../lib/api';
+import type { Player } from '../types';
 
 interface OwnerAdminConsoleProps {
+  currentUser?: Player | null;
   selectedTenantId: string;
   onSelectTenantId: (id: string) => void;
   onOpenCourtScreen: (slug: string, courtCode: string, token: string) => void;
@@ -29,6 +31,7 @@ type ConsoleTab =
   | 'super_admin';
 
 export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
+  currentUser,
   selectedTenantId,
   onSelectTenantId,
   onOpenCourtScreen,
@@ -407,6 +410,9 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     );
   }
 
+  const isSuperAdminOrDemo = !currentUser || currentUser.role === 'super_admin';
+  const isTenantLocked = currentUser?.role === 'owner' && Boolean(currentUser.tenantId);
+
   const navMenu: Array<{
     id: ConsoleTab;
     label: string;
@@ -418,18 +424,22 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     { id: 'payments', label: 'Pembayaran & Payout', icon: CreditCard },
     { id: 'ads', label: 'Iklan Mitra & TV', icon: MonitorPlay },
     { id: 'crm_vouchers', label: 'Voucher, CRM & Log', icon: Tag },
-    {
-      id: 'super_admin',
-      label: 'Super Admin',
-      icon: ShieldCheck,
-      badge:
-        superOverview.stats.pendingKycCount > 0
-          ? `${superOverview.stats.pendingKycCount} KYC`
-          : undefined,
-    },
+    ...(isSuperAdminOrDemo
+      ? [
+          {
+            id: 'super_admin' as ConsoleTab,
+            label: 'Super Admin',
+            icon: ShieldCheck,
+            badge:
+              superOverview.stats.pendingKycCount > 0
+                ? `${superOverview.stats.pendingKycCount} KYC`
+                : undefined,
+          },
+        ]
+      : []),
   ];
 
-  const activeNav = navMenu.find((m) => m.id === tab)!;
+  const activeNav = navMenu.find((m) => m.id === tab) ?? navMenu[0];
 
   return (
     <div className="min-h-[calc(100vh-80px)] bg-[#EFF0EC]">
@@ -445,9 +455,10 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
             </label>
             <select
               value={selectedTenantId}
+              disabled={isTenantLocked}
               onChange={(e) => onSelectTenantId(e.target.value)}
               aria-label="Pilih Tenant GOR"
-              className="mt-1.5 w-full border border-white/25 bg-[#282827] px-3 py-2.5 text-sm font-semibold text-white focus:border-[#E0FF4F] focus:outline-none"
+              className="mt-1.5 w-full border border-white/25 bg-[#282827] px-3 py-2.5 text-sm font-semibold text-white focus:border-[#E0FF4F] focus:outline-none disabled:opacity-75"
             >
               {tenants.map((t) => (
                 <option key={t.id} value={t.id}>

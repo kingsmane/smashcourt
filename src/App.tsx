@@ -145,9 +145,19 @@ export default function App() {
 
   const handleAuthSuccess = (user: Player) => {
     setCurrentUser(user);
+    if (user.tenantId) {
+      setSelectedTenantId(user.tenantId);
+    }
     if (authCallback) {
       authCallback(user);
       setAuthCallback(null);
+      return;
+    }
+    // Auto-route authenticated staff/owners/super-admin to their RBAC workspace
+    if (user.role === 'cashier') {
+      handleNavigate('cashier');
+    } else if (user.role === 'owner' || user.role === 'super_admin') {
+      handleNavigate('owner');
     }
   };
 
@@ -209,6 +219,25 @@ export default function App() {
   const isWorkspaceActive =
     section === 'cashier' || section === 'screen' || section === 'owner';
 
+  const visibleWorkspaceItems = WORKSPACE_ITEMS.filter((item) => {
+    if (!currentUser || currentUser.role === 'super_admin' || currentUser.role === 'player') {
+      return true;
+    }
+    if (currentUser.role === 'cashier') {
+      return item.id === 'cashier' || item.id === 'screen';
+    }
+    return true;
+  });
+
+  const roleBadgeLabel =
+    currentUser?.role === 'super_admin'
+      ? 'SUPER ADMIN'
+      : currentUser?.role === 'owner'
+      ? 'OWNER'
+      : currentUser?.role === 'cashier'
+      ? 'KASIR'
+      : null;
+
   return (
     <div className="flex min-h-screen flex-col bg-[#FAFAFA] text-[#212120]">
       {/* Racqon-Style Light Architectural Header */}
@@ -263,7 +292,11 @@ export default function App() {
                     : 'border-[#212120]/25 bg-white text-[#212120] hover:border-[#212120] hover:bg-[#EFF0EC]'
                 }`}
               >
-                <span>Demo Kelola GOR</span>
+                <span>
+                  {currentUser && currentUser.role !== 'player'
+                    ? 'Kelola GOR'
+                    : 'Demo Kelola GOR'}
+                </span>
                 <ChevronDown
                   className={`h-3.5 w-3.5 transition-transform ${
                     workspaceMenuOpen ? 'rotate-180' : ''
@@ -277,7 +310,7 @@ export default function App() {
                     Menu Operasional GOR
                   </div>
                   <div className="divide-y divide-[#212120]/10">
-                    {WORKSPACE_ITEMS.map((item) => {
+                    {visibleWorkspaceItems.map((item) => {
                       const active = section === item.id;
                       return (
                         <button
@@ -312,9 +345,14 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => openAuthModal('Ganti akun Google atau keluar sesi.')}
-                className="font-display inline-flex max-w-[190px] items-center gap-2 rounded-full bg-[#212120] py-1.5 pr-1.5 pl-4 text-[11px] font-bold uppercase tracking-wide text-white transition-colors hover:bg-[#00434A]"
-                title={currentUser.email}
+                className="font-display inline-flex max-w-[230px] items-center gap-2 rounded-full bg-[#212120] py-1.5 pr-1.5 pl-4 text-[11px] font-bold uppercase tracking-wide text-white transition-colors hover:bg-[#00434A]"
+                title={`${currentUser.email} (${currentUser.role})`}
               >
+                {roleBadgeLabel && (
+                  <span className="bg-[#E0FF4F] px-1.5 py-0.5 text-[9px] font-black text-[#212120]">
+                    {roleBadgeLabel}
+                  </span>
+                )}
                 <span className="truncate">{currentUser.name}</span>
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#E0FF4F] text-[#212120]">
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -450,6 +488,7 @@ export default function App() {
 
         {section === 'owner' && (
           <OwnerAdminConsole
+            currentUser={currentUser}
             selectedTenantId={selectedTenantId}
             onSelectTenantId={setSelectedTenantId}
             onOpenCourtScreen={handleOpenCourtScreen}

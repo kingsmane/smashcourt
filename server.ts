@@ -105,6 +105,14 @@ const REQUIRE_STRICT_RBAC = process.env.REQUIRE_STRICT_RBAC === 'true';
 const PG_WEBHOOK_SECRET = process.env.PG_WEBHOOK_SECRET || 'dev-pg-webhook-secret';
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 const XENDIT_SECRET_KEY = process.env.XENDIT_SECRET_KEY || '';
+const MAYAR_API_KEY = process.env.MAYAR_API_KEY || '';
+const MAYAR_BASE_URL = (process.env.MAYAR_BASE_URL || 'https://api.mayar.id/hl/v1').replace(/\/+$/, '');
+const SUPER_ADMIN_EMAILS = new Set(
+  (process.env.SUPER_ADMIN_EMAILS || 'admin.platform@smashcourt.id')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+);
 
 function requireRoles(roles: UserRole[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
@@ -262,7 +270,8 @@ async function startServer() {
       ok: true,
       storageMode: dbEngine.storageMode,
       googleOAuthLive: Boolean(GOOGLE_CLIENT_ID),
-      pgLive: Boolean(XENDIT_SECRET_KEY),
+      pgLive: Boolean(MAYAR_API_KEY || XENDIT_SECRET_KEY),
+      pgProvider: MAYAR_API_KEY ? 'mayar_live' : XENDIT_SECRET_KEY ? 'xendit_live' : 'mayar_simulation',
       strictRbac: REQUIRE_STRICT_RBAC,
       timestamp: new Date().toISOString(),
     });
@@ -271,7 +280,7 @@ async function startServer() {
   app.get('/api/config/public', (_req: Request, res: Response) => {
     res.json({
       googleClientId: GOOGLE_CLIENT_ID,
-      pgMode: XENDIT_SECRET_KEY ? 'xendit_live' : 'demo_instant',
+      pgMode: MAYAR_API_KEY ? 'mayar_live' : XENDIT_SECRET_KEY ? 'xendit_live' : 'mayar_simulation',
       storageMode: dbEngine.storageMode,
     });
   });
@@ -295,6 +304,11 @@ async function startServer() {
     let verifiedAvatar = '';
 
     // Production Google ID Token Verification (PRD §3.6)
+    if (GOOGLE_CLIENT_ID && (!idToken || typeof idToken !== 'string' || idToken.trim().length <= 20)) {
+      res.status(401).json({ error: 'Autentikasi wajib menggunakan tombol Login Google resmi.' });
+      return;
+    }
+
     if (typeof idToken === 'string' && idToken.trim().length > 20) {
       try {
         const gRes = await fetch(
@@ -342,15 +356,32 @@ async function startServer() {
     const state = dbEngine.getState();
     let user = state.players.find((p) => p.email.toLowerCase() === cleanEmail);
 
-    if (!user) {
-      const allowedRole: UserRole =
-        !REQUIRE_STRICT_RBAC &&
+    // Resolve authoritative RBAC role across all 4 tiers (Super Admin -> Tenant Staff -> Player)
+    const activeStaffRecord = state.staff.find(
+      (s) => s.active && s.email.toLowerCase() === cleanEmail
+    );
+    const resolvedRole: UserRole = SUPER_ADMIN_EMAILS.has(cleanEmail)
+      ? 'super_admin'
+      : activeStaffRecord
+      ? activeStaffRecord.role
+      : user?.role && user.role !== 'player'
+      ? user.role
+      : !REQUIRE_STRICT_RBAC &&
+        !GOOGLE_CLIENT_ID &&
         (roleOverride === 'owner' ||
           roleOverride === 'cashier' ||
           roleOverride === 'super_admin')
-          ? roleOverride
-          : 'player';
+      ? roleOverride
+      : 'player';
 
+    const resolvedTenantId: string | null =
+      resolvedRole === 'super_admin' || resolvedRole === 'player'
+        ? null
+        : activeStaffRecord?.tenantId ??
+          user?.tenantId ??
+          (typeof tenantId === 'string' ? tenantId : 't-senayan');
+
+    if (!user) {
       user = {
         id: generateId('p'),
         googleId: verifiedGoogleId,
@@ -358,18 +389,18 @@ async function startServer() {
         name: cleanName,
         phoneWa: cleanPhone,
         avatarUrl: verifiedAvatar,
-        role: allowedRole,
-        tenantId:
-          allowedRole === 'owner' || allowedRole === 'cashier'
-            ? typeof tenantId === 'string'
-              ? tenantId
-              : 't-senayan'
-            : null,
+        role: resolvedRole,
+        tenantId: resolvedTenantId,
         createdAt: new Date().toISOString(),
       };
       state.players.push(user);
-    } else if (cleanPhone && !user.phoneWa) {
-      user.phoneWa = cleanPhone;
+    } else {
+      user.role = resolvedRole;
+      user.tenantId = resolvedTenantId;
+      if (verifiedAvatar && !user.avatarUrl) user.avatarUrl = verifiedAvatar;
+      if (cleanPhone && !user.phoneWa) {
+        user.phoneWa = cleanPhone;
+      }
     }
 
     // PRD 3.6: Auto-link historical walk-in bookings matching registered WhatsApp
@@ -876,45 +907,110 @@ async function startServer() {
     const totalAmount = Math.max(0, baseAmount - totalDiscount) + convenienceFee;
 
     const bookingId = generateId('bk');
-    let livePgQris: { qrString: string; referenceId: string } | null = null;
+    const holdExpiresAt = new Date(Date.now() + 20 * 60_000).toISOString();
+    let pgQris: {
+      provider: 'mayar.id' | 'xendit';
+      mode: 'live' | 'simulation';
+      referenceId: string;
+      qrString: string;
+      paymentUrl: string;
+      expiresAt: string;
+      amount: number;
+    } | null = null;
 
-    // PRD §5 Mode B: Live Xendit XenPlatform Sub-Account QRIS Dinamis (when XENDIT_SECRET_KEY is configured)
-    if (isPgQris && ps && XENDIT_SECRET_KEY) {
-      try {
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          Authorization: `Basic ${Buffer.from(`${XENDIT_SECRET_KEY}:`).toString('base64')}`,
-          'api-version': '2022-07-31',
-        };
-        if (ps.pgSubaccountId) {
-          headers['for-user-id'] = ps.pgSubaccountId;
-        }
-        const xRes = await fetch('https://api.xendit.co/qr_codes', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            reference_id: bookingId,
-            type: 'DYNAMIC',
-            currency: 'IDR',
-            amount: totalAmount,
-            expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
-          }),
-        });
-        if (xRes.ok) {
-          const xData = (await xRes.json()) as { qr_string?: string; reference_id?: string };
-          if (xData.qr_string) {
-            livePgQris = {
-              qrString: xData.qr_string,
-              referenceId: xData.reference_id || bookingId,
+    // PRD §5 Mode B: Mayar.id Dynamic QRIS Adapter (Live when MAYAR_API_KEY is set, otherwise Realistic Simulation)
+    if (isPgQris && ps) {
+      if (MAYAR_API_KEY) {
+        try {
+          const mRes = await fetch(`${MAYAR_BASE_URL}/payment/create`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${MAYAR_API_KEY}`,
+            },
+            body: JSON.stringify({
+              name: `${tenant.name} - ${court.name}`,
+              email: player.email,
+              amount: totalAmount,
+              mobile: cleanWa,
+              description: `Booking ${court.name} (${dateStr} ${sHour}:00-${eHour}:00)`,
+              expiredAt: holdExpiresAt,
+              extraData: { bookingId, tenantId: tenant.id },
+            }),
+          });
+          if (mRes.ok) {
+            const mData = (await mRes.json()) as {
+              data?: { id?: string; link?: string; qrString?: string };
+            };
+            pgQris = {
+              provider: 'mayar.id',
+              mode: 'live',
+              referenceId: mData.data?.id || `MYR-${bookingId.toUpperCase()}`,
+              qrString:
+                mData.data?.qrString ||
+                `00020101021226670016ID.CO.MAYAR.WWW0215${bookingId}5303360540${totalAmount}5802ID6304MYR1`,
+              paymentUrl: mData.data?.link || `https://mayar.id/pay/${bookingId}`,
+              expiresAt: holdExpiresAt,
+              amount: totalAmount,
             };
           }
+        } catch (err) {
+          console.error('[Mayar.id Create Payment Error]', err instanceof Error ? err.message : err);
         }
-      } catch (err) {
-        console.error('[Xendit QRIS Create Error]', err instanceof Error ? err.message : err);
+      } else if (XENDIT_SECRET_KEY) {
+        try {
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            Authorization: `Basic ${Buffer.from(`${XENDIT_SECRET_KEY}:`).toString('base64')}`,
+            'api-version': '2022-07-31',
+          };
+          if (ps.pgSubaccountId) {
+            headers['for-user-id'] = ps.pgSubaccountId;
+          }
+          const xRes = await fetch('https://api.xendit.co/qr_codes', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              reference_id: bookingId,
+              type: 'DYNAMIC',
+              currency: 'IDR',
+              amount: totalAmount,
+              expires_at: holdExpiresAt,
+            }),
+          });
+          if (xRes.ok) {
+            const xData = (await xRes.json()) as { qr_string?: string; reference_id?: string };
+            if (xData.qr_string) {
+              pgQris = {
+                provider: 'xendit',
+                mode: 'live',
+                referenceId: xData.reference_id || bookingId,
+                qrString: xData.qr_string,
+                paymentUrl: '',
+                expiresAt: holdExpiresAt,
+                amount: totalAmount,
+              };
+            }
+          }
+        } catch (err) {
+          console.error('[Xendit QRIS Create Error]', err instanceof Error ? err.message : err);
+        }
+      }
+
+      // Realistic Mayar.id Sandbox Simulation (stays waiting_confirmation until Mayar webhook fires)
+      if (!pgQris) {
+        const cleanMerchant = tenant.name.replace(/[^A-Za-z0-9 ]/g, '').slice(0, 15).toUpperCase();
+        pgQris = {
+          provider: 'mayar.id',
+          mode: 'simulation',
+          referenceId: `MYR-QRIS-${bookingId.toUpperCase()}`,
+          qrString: `00020101021226670016ID.CO.MAYAR.WWW01189360091430000001230215${bookingId.toUpperCase()}0303UMI51440014ID.CO.QRIS.WWW0215ID10253900000010303UMI520479975303360540${totalAmount}5802ID5915${cleanMerchant}6007JAKARTA6304MYR1`,
+          paymentUrl: `https://mayar.id/simulasi/qris/${bookingId}`,
+          expiresAt: holdExpiresAt,
+          amount: totalAmount,
+        };
       }
     }
-
-    const autoSettleDemoQris = isPgQris && !livePgQris;
 
     const booking: Booking = {
       id: bookingId,
@@ -935,13 +1031,11 @@ async function startServer() {
       posAmount: 0,
       convenienceFee,
       totalAmount,
-      paidAmount: autoSettleDemoQris ? totalAmount : 0,
-      status: autoSettleDemoQris ? 'paid' : 'waiting_confirmation',
+      paidAmount: 0,
+      status: 'waiting_confirmation',
       paymentMethod: method,
       proofUrl: null,
-      holdExpiresAt: autoSettleDemoQris
-        ? null
-        : new Date(Date.now() + 20 * 60_000).toISOString(),
+      holdExpiresAt,
       mabarQuota: null,
       mabarFeePerPerson: null,
       mabarParticipants: [],
@@ -961,33 +1055,8 @@ async function startServer() {
       });
     }
 
-    if (autoSettleDemoQris && ps) {
-      const netAmount = Math.max(0, baseAmount - totalDiscount);
-      ps.pgBalance += netAmount;
-      state.payments.unshift({
-        id: generateId('pay'),
-        tenantId: tenant.id,
-        bookingId,
-        method: 'pg_qris',
-        amount: totalAmount,
-        convenienceFee,
-        status: 'verified',
-        proofUrl: null,
-        pgRefId: `QRIS-${Date.now().toString().slice(-8)}`,
-        verifiedBy: 'Webhook PG Otomatis',
-        paidAt: new Date().toISOString(),
-      });
-      addAudit(
-        tenant.id,
-        'Webhook PG',
-        'player',
-        'QRIS_AUTO_PAID',
-        `Pembayaran QRIS Dinamis lunas otomatis untuk ${court.name} (${player.name}) — GOR terima bersih Rp${netAmount.toLocaleString('id-ID')}`
-      );
-    }
-
     await dbEngine.commit();
-    res.status(201).json({ booking, pgQris: livePgQris });
+    res.status(201).json({ booking, pgQris });
   });
 
   // Join Open Play Mabar Session
@@ -2275,10 +2344,15 @@ async function startServer() {
   // Self-Service Register New GOR Tenant
   app.post('/api/tenants/register', async (req: Request, res: Response) => {
     const state = dbEngine.getState();
-    const { name, city, address, whatsappNumber, planId } = req.body ?? {};
+    const { name, ownerEmail, city, address, whatsappNumber, planId } = req.body ?? {};
     const cleanName = String(name || '').trim().slice(0, 80);
+    const cleanOwnerEmail = String(ownerEmail || '').trim().toLowerCase();
     if (cleanName.length < 3) {
       res.status(400).json({ error: 'Nama GOR minimal 3 karakter.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanOwnerEmail)) {
+      res.status(400).json({ error: 'Alamat email Gmail Pemilik GOR wajib valid.' });
       return;
     }
     const baseSlug = cleanName
@@ -2379,8 +2453,38 @@ async function startServer() {
       pgBalance: 0,
     });
 
+    // Register Owner Gmail into staff & user directory so Google Sign-In immediately grants Owner RBAC
+    state.staff.push({
+      id: generateId('stf'),
+      tenantId,
+      name: `Owner ${cleanName}`,
+      email: cleanOwnerEmail,
+      role: 'owner',
+      shift: 'Owner / Penuh Waktu',
+      active: true,
+    });
+    const existingOwner = state.players.find(
+      (p) => p.email.toLowerCase() === cleanOwnerEmail
+    );
+    if (existingOwner) {
+      existingOwner.role = 'owner';
+      existingOwner.tenantId = tenantId;
+    } else {
+      state.players.push({
+        id: generateId('p'),
+        googleId: `pending-${crypto.randomUUID().slice(0, 10)}`,
+        email: cleanOwnerEmail,
+        name: `Owner ${cleanName}`,
+        phoneWa: normalizePhone(String(whatsappNumber || '')),
+        avatarUrl: '',
+        role: 'owner',
+        tenantId,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
     await dbEngine.commit();
-    res.status(201).json({ tenant });
+    res.status(201).json({ tenant, ownerEmail: cleanOwnerEmail });
   });
 
   // =========================================================================
@@ -2537,6 +2641,97 @@ async function startServer() {
     }
 
     res.json({ ok: true, ignoredStatus: normalizedStatus });
+  });
+
+  // Mayar.id Dynamic QRIS Webhook (Live & Local Simulation)
+  app.post('/api/webhooks/pg/mayar', async (req: Request, res: Response) => {
+    const callbackToken = String(
+      req.headers['x-callback-token'] || req.headers['x-mayar-signature'] || ''
+    );
+    const isSimulationCall = Boolean(req.body?.simulation) && !MAYAR_API_KEY;
+    if (!isSimulationCall && callbackToken !== PG_WEBHOOK_SECRET) {
+      res.status(401).json({ error: 'Invalid Mayar.id webhook callback token.' });
+      return;
+    }
+
+    const bodyData = (req.body?.data || req.body || {}) as {
+      id?: string;
+      status?: string;
+      amount?: number;
+      extraData?: { bookingId?: string };
+      bookingId?: string;
+      referenceId?: string;
+    };
+    const targetId = String(
+      bodyData.extraData?.bookingId || bodyData.bookingId || req.body?.bookingId || ''
+    ).trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'bookingId wajib ada pada payload webhook Mayar.id.' });
+      return;
+    }
+
+    const state = dbEngine.getState();
+    const booking = state.bookings.find((b) => b.id === targetId);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking tidak ditemukan.' });
+      return;
+    }
+
+    const eventName = String(req.body?.event || 'payment.received').toLowerCase();
+    const payStatus = String(bodyData.status || 'SUCCESS').toUpperCase();
+    if (
+      eventName === 'payment.received' &&
+      (payStatus === 'SUCCESS' || payStatus === 'PAID' || payStatus === 'SETTLED')
+    ) {
+      if (booking.status !== 'paid') {
+        const ps = state.paymentSettings.find((p) => p.tenantId === booking.tenantId);
+        const amount = Number(bodyData.amount) || booking.totalAmount;
+        const netToGor = Math.max(0, amount - (ps?.convenienceFee ?? 0));
+        const refId = String(
+          bodyData.id || bodyData.referenceId || `MYR-WH-${Date.now().toString().slice(-8)}`
+        );
+
+        booking.status = 'paid';
+        booking.paidAmount = booking.totalAmount;
+        booking.holdExpiresAt = null;
+
+        if (ps) {
+          ps.pgBalance += netToGor;
+        }
+
+        state.payments.unshift({
+          id: generateId('pay'),
+          tenantId: booking.tenantId,
+          bookingId: booking.id,
+          amount,
+          convenienceFee: ps?.convenienceFee ?? 0,
+          method: 'pg_qris',
+          status: 'verified',
+          proofUrl: null,
+          pgRefId: refId,
+          verifiedBy: isSimulationCall ? 'Mayar.id Webhook (Simulasi)' : 'Mayar.id Webhook (Live)',
+          paidAt: new Date().toISOString(),
+        });
+
+        addAudit(
+          booking.tenantId,
+          'Mayar.id Webhook',
+          'super_admin',
+          'MAYAR_QRIS_SETTLED',
+          `QRIS Dinamis Mayar.id lunas (${refId}) Rp${amount.toLocaleString('id-ID')} — GOR terima bersih Rp${netToGor.toLocaleString('id-ID')}`
+        );
+        await dbEngine.commit();
+      }
+      res.json({
+        ok: true,
+        provider: 'mayar.id',
+        bookingId: booking.id,
+        status: booking.status,
+      });
+      return;
+    }
+
+    res.json({ ok: true, ignored: true });
   });
 
   // =========================================================================

@@ -68,7 +68,7 @@ export const api = {
   getPublicConfig: () =>
     apiFetch<{
       googleClientId: string;
-      pgMode: 'xendit_live' | 'demo_instant';
+      pgMode: 'mayar_live' | 'xendit_live' | 'mayar_simulation';
       storageMode: 'neon_postgres' | 'memory_fallback';
     }>('/api/config/public'),
 
@@ -182,10 +182,39 @@ export const api = {
     voucherCode?: string;
     paymentMethod: string;
   }) =>
-    apiFetch<{ booking: Booking }>('/api/bookings/online', {
+    apiFetch<{
+      booking: Booking;
+      pgQris?: {
+        provider: 'mayar.id' | 'xendit';
+        mode: 'live' | 'simulation';
+        referenceId: string;
+        qrString: string;
+        paymentUrl: string;
+        expiresAt: string;
+        amount: number;
+      } | null;
+    }>('/api/bookings/online', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  simulateMayarWebhook: (bookingId: string, referenceId: string, amount: number) =>
+    apiFetch<{ ok: boolean; provider: string; bookingId: string; status: string }>(
+      '/api/webhooks/pg/mayar',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          simulation: true,
+          event: 'payment.received',
+          data: {
+            id: referenceId,
+            status: 'SUCCESS',
+            amount,
+            extraData: { bookingId },
+          },
+        }),
+      }
+    ),
 
   joinMabar: (bookingId: string, paidNow: boolean) =>
     apiFetch<{ booking: Booking }>(`/api/bookings/${bookingId}/mabar-join`, {
@@ -542,12 +571,13 @@ export const api = {
 
   registerTenant: (payload: {
     name: string;
+    ownerEmail: string;
     city: string;
     address: string;
     whatsappNumber: string;
     planId: string;
   }) =>
-    apiFetch<{ tenant: Tenant }>('/api/tenants/register', {
+    apiFetch<{ tenant: Tenant; ownerEmail?: string }>('/api/tenants/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -19,6 +19,7 @@ export const GorOwnerLanding: React.FC<GorOwnerLandingProps> = ({
   const [registerOpen, setRegisterOpen] = useState(false);
   const [regForm, setRegForm] = useState({
     name: '',
+    ownerEmail: '',
     city: 'Jakarta Selatan',
     address: '',
     whatsappNumber: '',
@@ -485,6 +486,22 @@ export const GorOwnerLanding: React.FC<GorOwnerLandingProps> = ({
                     placeholder="Contoh: GOR Cendrawasih Sport"
                     className="mt-1.5 w-full border border-[#212120]/30 px-3.5 py-2.5 text-sm focus:border-[#212120] focus:outline-none"
                   />
+                </div>
+                <div>
+                  <label className="font-display text-[11px] font-bold uppercase tracking-wider text-[#212120]">
+                    Email Google (Gmail) Pemilik GOR
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={regForm.ownerEmail}
+                    onChange={(e) => setRegForm({ ...regForm, ownerEmail: e.target.value })}
+                    placeholder="pemilik.gor@gmail.com"
+                    className="mt-1.5 w-full border border-[#212120]/30 px-3.5 py-2.5 text-sm focus:border-[#212120] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-[#4F4F4E]">
+                    Email ini otomatis mendapat hak akses <strong>Owner GOR</strong> saat login menggunakan Google.
+                  </p>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>

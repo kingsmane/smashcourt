@@ -130,12 +130,23 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
     status: string;
     totalAmount: number;
     method: string;
+    pgQris?: {
+      provider: 'mayar.id' | 'xendit';
+      mode: 'live' | 'simulation';
+      referenceId: string;
+      qrString: string;
+      paymentUrl: string;
+      expiresAt: string;
+      amount: number;
+    } | null;
   } | null>(null);
+  const [simulatingMayar, setSimulatingMayar] = useState(false);
 
   // Register GOR Self-Service Modal
   const [registerOpen, setRegisterOpen] = useState(false);
   const [regForm, setRegForm] = useState({
     name: '',
+    ownerEmail: '',
     city: 'Jakarta Selatan',
     address: '',
     whatsappNumber: '',
@@ -269,6 +280,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
         status: res.booking.status,
         totalAmount: res.booking.totalAmount,
         method: paymentMethod,
+        pgQris: res.pgQris ?? null,
       });
       await loadSchedule(scheduleData.tenant.slug, scheduleDate);
       onBookingCreated();
@@ -319,6 +331,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
       setRegisterOpen(false);
       setRegForm({
         name: '',
+        ownerEmail: '',
         city: 'Jakarta Selatan',
         address: '',
         whatsappNumber: '',
@@ -551,13 +564,29 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
               {bookingSuccess ? (
                 <div className="mt-4 space-y-4">
-                  <div className="rounded-none border border-emerald-200 bg-emerald-50 p-4">
-                    <div className="text-sm font-bold text-emerald-900">
+                  <div
+                    className={`rounded-none border p-4 ${
+                      bookingSuccess.status === 'paid'
+                        ? 'border-emerald-300 bg-emerald-50'
+                        : 'border-amber-300 bg-amber-50'
+                    }`}
+                  >
+                    <div
+                      className={`text-sm font-bold ${
+                        bookingSuccess.status === 'paid' ? 'text-emerald-900' : 'text-amber-950'
+                      }`}
+                    >
                       {bookingSuccess.status === 'paid'
-                        ? 'Pembayaran QRIS Dinamis Lunas Otomatis'
+                        ? 'Pembayaran QRIS Dinamis Lunas (Mayar.id)'
+                        : bookingSuccess.pgQris
+                        ? 'Menunggu Pembayaran QRIS Dinamis (20 Menit)'
                         : 'Slot Dikunci (Menunggu Konfirmasi 20 Menit)'}
                     </div>
-                    <p className="mt-1 text-xs text-emerald-800">
+                    <p
+                      className={`mt-1 text-xs ${
+                        bookingSuccess.status === 'paid' ? 'text-emerald-800' : 'text-amber-900'
+                      }`}
+                    >
                       Kode Booking:{' '}
                       <span className="font-display font-bold">
                         {bookingSuccess.bookingId}
@@ -569,7 +598,63 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                     </p>
                   </div>
 
-                  {bookingSuccess.status !== 'paid' && paymentSettings && (
+                  {/* Realistic Mayar.id Dynamic QRIS Invoice Box */}
+                  {bookingSuccess.status !== 'paid' && bookingSuccess.pgQris && (
+                    <div className="space-y-3 border-2 border-[#212120] bg-[#FAFAFA] p-4 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="bg-[#212120] px-2.5 py-1 font-display text-[10px] font-black uppercase tracking-wider text-[#E0FF4F]">
+                          MAYAR.ID · QRIS DINAMIS (
+                          {bookingSuccess.pgQris.mode === 'live' ? 'LIVE' : 'SIMULASI'})
+                        </span>
+                        <span className="font-semibold text-[#4F4F4E]">
+                          {bookingSuccess.pgQris.referenceId}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col items-center border border-[#212120]/15 bg-white p-4">
+                        <QrCode className="h-32 w-32 text-[#212120]" />
+                        <div className="mt-2 text-base font-extrabold tabular-nums text-[#212120]">
+                          {formatRp(bookingSuccess.pgQris.amount)}
+                        </div>
+                        <div className="mt-1 max-w-full truncate font-mono text-[10px] text-[#4F4F4E]">
+                          {bookingSuccess.pgQris.qrString}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={simulatingMayar}
+                        onClick={async () => {
+                          if (!bookingSuccess.pgQris || !scheduleData) return;
+                          setSimulatingMayar(true);
+                          try {
+                            await api.simulateMayarWebhook(
+                              bookingSuccess.bookingId,
+                              bookingSuccess.pgQris.referenceId,
+                              bookingSuccess.pgQris.amount
+                            );
+                            setBookingSuccess({
+                              ...bookingSuccess,
+                              status: 'paid',
+                            });
+                            await loadSchedule(scheduleData.tenant.slug, scheduleDate);
+                            onBookingCreated();
+                          } finally {
+                            setSimulatingMayar(false);
+                          }
+                        }}
+                        className="w-full bg-[#212120] py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F] transition-colors hover:bg-[#00434A] disabled:opacity-50"
+                      >
+                        {simulatingMayar
+                          ? 'Memproses Webhook Mayar.id...'
+                          : 'Simulasikan Bayar Sekarang (Webhook Mayar.id)'}
+                      </button>
+                    </div>
+                  )}
+
+                  {bookingSuccess.status !== 'paid' &&
+                    !bookingSuccess.pgQris &&
+                    paymentSettings && (
                     <div className="space-y-2 rounded-none border border-[#212120]/15 bg-[#FAFAFA] p-4 text-xs text-[#212120]">
                       <div className="font-semibold text-[#212120]">
                         Instruksi Transfer Manual / QRIS Statis:
