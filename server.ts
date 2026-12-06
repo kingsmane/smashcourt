@@ -4,7 +4,6 @@ import express, { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import {
   calculateDistanceKm,
   calculateDynamicPricing,
@@ -320,9 +319,7 @@ function addAudit(
   }
 }
 
-async function startServer() {
-  await dbEngine.ensureReady();
-
+export function createApiApp() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
 
@@ -4140,11 +4137,19 @@ async function startServer() {
     res.json({ paymentSettings: ps });
   });
 
+  return app;
+}
+
+async function startServer() {
+  await dbEngine.ensureReady();
+  const app = createApiApp();
+
   // =========================================================================
   // 8. VITE DEV MIDDLEWARE / PRODUCTION STATIC HANDLER
   // =========================================================================
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -4170,4 +4175,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
