@@ -950,7 +950,9 @@ export function createApiApp() {
       });
     }
 
-    const cities = Array.from(new Set(state.tenants.map((t) => t.city)));
+    const cities = Array.from(new Set(state.tenants.map((t) => t.city))).sort((a, b) =>
+      a.localeCompare(b, 'id', { sensitivity: 'base' })
+    );
     res.json({ tenants: cards, cities });
   });
 

@@ -257,7 +257,9 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
         api.getPlans(),
       ]);
       setTenants(dirRes.tenants);
-      setCities(dirRes.cities);
+      setCities(
+        [...dirRes.cities].sort((a, b) => a.localeCompare(b, 'id', { sensitivity: 'base' }))
+      );
       setPlans(planRes.plans);
     } finally {
       setLoading(false);

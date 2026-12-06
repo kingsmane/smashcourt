@@ -968,7 +968,7 @@ export function createSeedState(): AppDataState {
     },
   ];
 
-  return {
+  const seedState: AppDataState = {
     plans,
     tenants,
     players,
@@ -989,6 +989,488 @@ export function createSeedState(): AppDataState {
     shifts,
     auditLogs,
   };
+
+  ensureRegionalSimulationTenants(seedState);
+  return seedState;
+}
+
+/**
+ * Ensures 3 simulation GOR tenants exist for each Jakarta region:
+ * Jakarta Timur, Jakarta Barat, Jakarta Utara, and Jakarta Pusat (12 GORs total).
+ * Idempotent: only inserts tenants/courts/rules/screens/settings that do not yet exist.
+ */
+function ensureRegionalSimulationTenants(state: AppDataState): boolean {
+  const specs: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    city: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+    openHour: number;
+    closeHour: number;
+    whatsappNumber: string;
+    coverImage: string;
+    planId: 'starter' | 'growth' | 'pro';
+    courts: Array<{ code: string; name: string; floorType: FloorType }>;
+    baseWeekdayRate: number;
+    primeWeekdayRate: number;
+    weekendRate: number;
+    bankName: string;
+    accountNumber: string;
+  }> = [
+    // === JAKARTA TIMUR (3 GOR) ===
+    {
+      id: 't-jaktim-1',
+      name: 'GOR Smash Rawamangun',
+      slug: 'gor-smash-rawamangun',
+      city: 'Jakarta Timur',
+      address: 'Jl. Pemuda No. 72, Rawamangun, Pulo Gadung',
+      latitude: -6.1931,
+      longitude: 106.8895,
+      openHour: 7,
+      closeHour: 23,
+      whatsappNumber: '6281211001101',
+      coverImage: '/src/assets/images/hero_badminton_arena_1796457431590.jpg',
+      planId: 'pro',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'vinyl' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'vinyl' },
+        { code: 'L4', name: 'Lapangan 4', floorType: 'wood' },
+      ],
+      baseWeekdayRate: 60000,
+      primeWeekdayRate: 85000,
+      weekendRate: 95000,
+      bankName: 'BCA',
+      accountNumber: '1101223344',
+    },
+    {
+      id: 't-jaktim-2',
+      name: 'GOR Cipayung Badminton Hall',
+      slug: 'gor-cipayung-hall',
+      city: 'Jakarta Timur',
+      address: 'Jl. Raya Cipayung No. 18, Cipayung',
+      latitude: -6.3198,
+      longitude: 106.9016,
+      openHour: 7,
+      closeHour: 22,
+      whatsappNumber: '6281211001102',
+      coverImage: '/src/assets/images/court_vinyl_pro_1796457432602.jpg',
+      planId: 'growth',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'vinyl' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'cement' },
+      ],
+      baseWeekdayRate: 50000,
+      primeWeekdayRate: 75000,
+      weekendRate: 80000,
+      bankName: 'Mandiri',
+      accountNumber: '1102334455',
+    },
+    {
+      id: 't-jaktim-3',
+      name: 'GOR Duren Sawit Arena',
+      slug: 'gor-duren-sawit-arena',
+      city: 'Jakarta Timur',
+      address: 'Jl. Kolonel Sugiono No. 45, Duren Sawit',
+      latitude: -6.2297,
+      longitude: 106.9125,
+      openHour: 8,
+      closeHour: 23,
+      whatsappNumber: '6281211001103',
+      coverImage: '/src/assets/images/court_wood_classic_1796457432770.jpg',
+      planId: 'growth',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'wood' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'wood' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'vinyl' },
+      ],
+      baseWeekdayRate: 55000,
+      primeWeekdayRate: 80000,
+      weekendRate: 85000,
+      bankName: 'BNI',
+      accountNumber: '1103445566',
+    },
+
+    // === JAKARTA BARAT (3 GOR) ===
+    {
+      id: 't-jakbar-1',
+      name: 'GOR Kebon Jeruk Pro Court',
+      slug: 'gor-kebon-jeruk-pro',
+      city: 'Jakarta Barat',
+      address: 'Jl. Panjang Arteri Kelapa Dua No. 31, Kebon Jeruk',
+      latitude: -6.1972,
+      longitude: 106.7689,
+      openHour: 7,
+      closeHour: 23,
+      whatsappNumber: '6281212001201',
+      coverImage: '/src/assets/images/court_vinyl_pro_1796457432602.jpg',
+      planId: 'pro',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'vinyl' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'vinyl' },
+        { code: 'L4', name: 'Lapangan 4', floorType: 'vinyl' },
+      ],
+      baseWeekdayRate: 65000,
+      primeWeekdayRate: 90000,
+      weekendRate: 100000,
+      bankName: 'BCA',
+      accountNumber: '1201223344',
+    },
+    {
+      id: 't-jakbar-2',
+      name: 'GOR Puri Indah Shuttle Hall',
+      slug: 'gor-puri-indah-shuttle',
+      city: 'Jakarta Barat',
+      address: 'Jl. Puri Kembangan No. 88, Kembangan',
+      latitude: -6.1865,
+      longitude: 106.7378,
+      openHour: 7,
+      closeHour: 23,
+      whatsappNumber: '6281212001202',
+      coverImage: '/src/assets/images/hero_badminton_arena_1796457431590.jpg',
+      planId: 'growth',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'wood' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'wood' },
+      ],
+      baseWeekdayRate: 60000,
+      primeWeekdayRate: 85000,
+      weekendRate: 95000,
+      bankName: 'BRI',
+      accountNumber: '1202334455',
+    },
+    {
+      id: 't-jakbar-3',
+      name: 'GOR Grogol Sport Center',
+      slug: 'gor-grogol-sport',
+      city: 'Jakarta Barat',
+      address: 'Jl. Dr. Susilo Raya No. 14, Grogol Petamburan',
+      latitude: -6.1667,
+      longitude: 106.7897,
+      openHour: 8,
+      closeHour: 22,
+      whatsappNumber: '6281212001203',
+      coverImage: '/src/assets/images/court_wood_classic_1796457432770.jpg',
+      planId: 'growth',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'wood' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'wood' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'cement' },
+      ],
+      baseWeekdayRate: 55000,
+      primeWeekdayRate: 78000,
+      weekendRate: 85000,
+      bankName: 'Mandiri',
+      accountNumber: '1203445566',
+    },
+
+    // === JAKARTA UTARA (3 GOR) ===
+    {
+      id: 't-jakut-1',
+      name: 'GOR Kelapa Gading Smash Club',
+      slug: 'gor-kelapa-gading-smash',
+      city: 'Jakarta Utara',
+      address: 'Jl. Boulevard Raya Blok QA3 No. 12, Kelapa Gading',
+      latitude: -6.1574,
+      longitude: 106.9062,
+      openHour: 7,
+      closeHour: 23,
+      whatsappNumber: '6281213001301',
+      coverImage: '/src/assets/images/hero_badminton_arena_1796457431590.jpg',
+      planId: 'pro',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'vinyl' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'vinyl' },
+        { code: 'L4', name: 'Lapangan 4', floorType: 'wood' },
+      ],
+      baseWeekdayRate: 70000,
+      primeWeekdayRate: 95000,
+      weekendRate: 105000,
+      bankName: 'BCA',
+      accountNumber: '1301223344',
+    },
+    {
+      id: 't-jakut-2',
+      name: 'GOR Sunter Badminton Arena',
+      slug: 'gor-sunter-arena',
+      city: 'Jakarta Utara',
+      address: 'Jl. Danau Sunter Utara No. 55, Tanjung Priok',
+      latitude: -6.1408,
+      longitude: 106.8673,
+      openHour: 7,
+      closeHour: 23,
+      whatsappNumber: '6281213001302',
+      coverImage: '/src/assets/images/court_vinyl_pro_1796457432602.jpg',
+      planId: 'growth',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'vinyl' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'wood' },
+      ],
+      baseWeekdayRate: 60000,
+      primeWeekdayRate: 85000,
+      weekendRate: 95000,
+      bankName: 'Mandiri',
+      accountNumber: '1302334455',
+    },
+    {
+      id: 't-jakut-3',
+      name: 'GOR Pluit Coastal Court',
+      slug: 'gor-pluit-coastal',
+      city: 'Jakarta Utara',
+      address: 'Jl. Pluit Karang Utara No. 27, Penjaringan',
+      latitude: -6.1189,
+      longitude: 106.7845,
+      openHour: 8,
+      closeHour: 22,
+      whatsappNumber: '6281213001303',
+      coverImage: '/src/assets/images/court_wood_classic_1796457432770.jpg',
+      planId: 'growth',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'wood' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'cement' },
+      ],
+      baseWeekdayRate: 58000,
+      primeWeekdayRate: 82000,
+      weekendRate: 90000,
+      bankName: 'BNI',
+      accountNumber: '1303445566',
+    },
+
+    // === JAKARTA PUSAT (3 GOR) ===
+    {
+      id: 't-jakpus-1',
+      name: 'GOR Menteng Premier Court',
+      slug: 'gor-menteng-premier',
+      city: 'Jakarta Pusat',
+      address: 'Jl. Cikini Raya No. 64, Menteng',
+      latitude: -6.1912,
+      longitude: 106.8396,
+      openHour: 7,
+      closeHour: 23,
+      whatsappNumber: '6281214001401',
+      coverImage: '/src/assets/images/hero_badminton_arena_1796457431590.jpg',
+      planId: 'pro',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'vinyl' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'vinyl' },
+        { code: 'L4', name: 'Lapangan 4', floorType: 'wood' },
+      ],
+      baseWeekdayRate: 70000,
+      primeWeekdayRate: 98000,
+      weekendRate: 110000,
+      bankName: 'BCA',
+      accountNumber: '1401223344',
+    },
+    {
+      id: 't-jakpus-2',
+      name: 'GOR Kemayoran Indoor Arena',
+      slug: 'gor-kemayoran-indoor',
+      city: 'Jakarta Pusat',
+      address: 'Jl. Benyamin Sueb No. 21, Kemayoran',
+      latitude: -6.1591,
+      longitude: 106.8548,
+      openHour: 7,
+      closeHour: 23,
+      whatsappNumber: '6281214001402',
+      coverImage: '/src/assets/images/court_vinyl_pro_1796457432602.jpg',
+      planId: 'growth',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'vinyl' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'vinyl' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'wood' },
+      ],
+      baseWeekdayRate: 62000,
+      primeWeekdayRate: 88000,
+      weekendRate: 95000,
+      bankName: 'Mandiri',
+      accountNumber: '1402334455',
+    },
+    {
+      id: 't-jakpus-3',
+      name: 'GOR Cempaka Putih Badminton',
+      slug: 'gor-cempaka-putih-badminton',
+      city: 'Jakarta Pusat',
+      address: 'Jl. Letjen Suprapto No. 39, Cempaka Putih',
+      latitude: -6.1735,
+      longitude: 106.8712,
+      openHour: 7,
+      closeHour: 22,
+      whatsappNumber: '6281214001403',
+      coverImage: '/src/assets/images/court_wood_classic_1796457432770.jpg',
+      planId: 'growth',
+      courts: [
+        { code: 'L1', name: 'Lapangan 1', floorType: 'wood' },
+        { code: 'L2', name: 'Lapangan 2', floorType: 'wood' },
+        { code: 'L3', name: 'Lapangan 3', floorType: 'vinyl' },
+      ],
+      baseWeekdayRate: 58000,
+      primeWeekdayRate: 82000,
+      weekendRate: 90000,
+      bankName: 'BRI',
+      accountNumber: '1403445566',
+    },
+  ];
+
+  let changed = false;
+
+  for (const spec of specs) {
+    const exists = state.tenants.some((t) => t.id === spec.id || t.slug === spec.slug);
+    if (exists) continue;
+
+    changed = true;
+    state.tenants.push({
+      id: spec.id,
+      name: spec.name,
+      slug: spec.slug,
+      address: spec.address,
+      city: spec.city,
+      latitude: spec.latitude,
+      longitude: spec.longitude,
+      openHour: spec.openHour,
+      closeHour: spec.closeHour,
+      whatsappNumber: spec.whatsappNumber,
+      coverImage: spec.coverImage,
+      subscriptionPlanId: spec.planId,
+      subscriptionExpiresAt: '2027-06-30',
+      loyaltyTargetVisits: 5,
+      loyaltyRewardAmount: 15000,
+      isActive: true,
+    });
+
+    const floorTypes = new Set<FloorType>();
+    spec.courts.forEach((c, idx) => {
+      floorTypes.add(c.floorType);
+      const courtId = `c-${spec.id}-${idx + 1}`;
+      state.courts.push({
+        id: courtId,
+        tenantId: spec.id,
+        name: c.name,
+        code: c.code,
+        floorType: c.floorType,
+        status: 'active',
+      });
+      state.courtScreens.push({
+        id: `scr-${spec.id}-${idx + 1}`,
+        tenantId: spec.id,
+        courtId,
+        deviceToken: `tv-${spec.slug}-${c.code.toLowerCase()}`,
+        adIntervalSec: 25,
+        adDurationSec: 10,
+        soundEnabled: true,
+      });
+    });
+
+    let prIdx = 1;
+    for (const floorType of floorTypes) {
+      const floorOffset = floorType === 'vinyl' ? 0 : floorType === 'wood' ? -5000 : -10000;
+      state.pricingRules.push(
+        {
+          id: `pr-${spec.id}-${prIdx++}`,
+          tenantId: spec.id,
+          floorType,
+          dayType: 'weekday',
+          startHour: spec.openHour,
+          endHour: 17,
+          customerType: 'umum',
+          hourlyRate: Math.max(35000, spec.baseWeekdayRate + floorOffset),
+        },
+        {
+          id: `pr-${spec.id}-${prIdx++}`,
+          tenantId: spec.id,
+          floorType,
+          dayType: 'weekday',
+          startHour: 17,
+          endHour: spec.closeHour,
+          customerType: 'umum',
+          hourlyRate: Math.max(45000, spec.primeWeekdayRate + floorOffset),
+        },
+        {
+          id: `pr-${spec.id}-${prIdx++}`,
+          tenantId: spec.id,
+          floorType,
+          dayType: 'weekend',
+          startHour: spec.openHour,
+          endHour: spec.closeHour,
+          customerType: 'umum',
+          hourlyRate: Math.max(50000, spec.weekendRate + floorOffset),
+        },
+        {
+          id: `pr-${spec.id}-${prIdx++}`,
+          tenantId: spec.id,
+          floorType,
+          dayType: 'weekday',
+          startHour: spec.openHour,
+          endHour: spec.closeHour,
+          customerType: 'member',
+          hourlyRate: Math.max(40000, spec.baseWeekdayRate + floorOffset),
+        }
+      );
+    }
+
+    state.paymentSettings.push({
+      tenantId: spec.id,
+      manualEnabled: true,
+      bankAccounts: [
+        {
+          bankName: spec.bankName,
+          accountNumber: spec.accountNumber,
+          accountHolder: spec.name,
+        },
+      ],
+      staticQrisEnabled: true,
+      staticQrisUrl: null,
+      pgEnabled: true,
+      pgSubaccountId: `pg-sub-${spec.id}`,
+      kycStatus: 'verified',
+      convenienceFee: 2500,
+      pgBalance: 0,
+    });
+
+    state.posItems.push(
+      {
+        id: `pos-${spec.id}-1`,
+        tenantId: spec.id,
+        name: 'Air Mineral 600ml',
+        category: 'Minuman',
+        unit: 'botol',
+        buyPrice: 3000,
+        price: 6000,
+        stock: 40,
+      },
+      {
+        id: `pos-${spec.id}-2`,
+        tenantId: spec.id,
+        name: 'Minuman Isotonik',
+        category: 'Minuman',
+        unit: 'botol',
+        buyPrice: 6000,
+        price: 10000,
+        stock: 25,
+      },
+      {
+        id: `pos-${spec.id}-3`,
+        tenantId: spec.id,
+        name: 'Shuttlecock 1 Slop',
+        category: 'Perlengkapan',
+        unit: 'slop',
+        buyPrice: 105000,
+        price: 130000,
+        stock: 12,
+      }
+    );
+  }
+
+  return changed;
 }
 
 /**
@@ -1337,6 +1819,10 @@ class NeonDatabaseEngine {
           shifts: Array.isArray(loaded.shifts) ? loaded.shifts : [],
           stockMovements: Array.isArray(loaded.stockMovements) ? loaded.stockMovements : [],
         };
+        if (ensureRegionalSimulationTenants(this.state)) {
+          await this.persistSnapshotToNeon();
+          this.scheduleRelationalSync();
+        }
       } else {
         this.state = createSeedState();
         await this.persistSnapshotToNeon();
