@@ -12,6 +12,12 @@ import {
   getTodayIsoDate,
   isWeekendDate,
 } from './src/server/db.ts';
+import {
+  detectLocationFromRequest,
+  handlePublicAiChat,
+  isGeminiConfigured,
+  type ChatHistoryItem,
+} from './src/server/publicAiChat.ts';
 import type {
   Booking,
   BookingStatus,
@@ -24,7 +30,7 @@ import type {
 } from './src/types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const SESSION_SECRET =
   process.env.SESSION_SECRET ||
   crypto
@@ -340,6 +346,7 @@ export function createApiApp() {
       googleOAuthLive: Boolean(GOOGLE_CLIENT_ID),
       pgLive: Boolean(MAYAR_API_KEY || XENDIT_SECRET_KEY),
       pgProvider: MAYAR_API_KEY ? 'mayar_live' : XENDIT_SECRET_KEY ? 'xendit_live' : 'mayar_simulation',
+      aiMode: isGeminiConfigured() ? 'gemini_live' : 'local_assistant',
       strictRbac: REQUIRE_STRICT_RBAC,
       timestamp: new Date().toISOString(),
     });
@@ -350,6 +357,7 @@ export function createApiApp() {
       googleClientId: GOOGLE_CLIENT_ID,
       pgMode: MAYAR_API_KEY ? 'mayar_live' : XENDIT_SECRET_KEY ? 'xendit_live' : 'mayar_simulation',
       storageMode: dbEngine.storageMode,
+      aiMode: isGeminiConfigured() ? 'gemini_live' : 'local_assistant',
     });
   });
 
@@ -736,6 +744,108 @@ export function createApiApp() {
 
   app.get('/api/public/plans', (_req: Request, res: Response) => {
     res.json({ plans: dbEngine.getState().plans });
+  });
+
+  // Automatic server-side geolocation fallback (Vercel/Cloudflare headers)
+  app.get('/api/public/location', (req: Request, res: Response) => {
+    const location = detectLocationFromRequest(req);
+    res.json({ location });
+  });
+
+  // Public AI Chat Assistant (strictly scoped to court availability/schedule, court info, and nearest-court tracking)
+  const aiRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/public/ai-chat', async (req: Request, res: Response) => {
+    const ip =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'unknown';
+    const now = Date.now();
+    const bucket = aiRateLimitMap.get(ip);
+    if (bucket && bucket.resetAt > now) {
+      if (bucket.count >= 30) {
+        res
+          .status(429)
+          .json({ error: 'Terlalu banyak permintaan chat. Silakan coba lagi dalam 1 menit.' });
+        return;
+      }
+      bucket.count += 1;
+    } else {
+      aiRateLimitMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    }
+
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (!message) {
+      res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
+      return;
+    }
+    if (message.length > 600) {
+      res.status(400).json({ error: 'Pesan terlalu panjang (maksimal 600 karakter).' });
+      return;
+    }
+
+    const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+    const history: ChatHistoryItem[] = rawHistory
+      .filter(
+        (h: unknown): h is ChatHistoryItem =>
+          Boolean(h) &&
+          typeof h === 'object' &&
+          ((h as ChatHistoryItem).role === 'user' ||
+            (h as ChatHistoryItem).role === 'assistant') &&
+          typeof (h as ChatHistoryItem).content === 'string'
+      )
+      .slice(-8)
+      .map((h: ChatHistoryItem) => ({
+        role: h.role,
+        content: h.content.slice(0, 600),
+      }));
+
+    const clientLocation =
+      req.body?.location && typeof req.body.location === 'object'
+        ? {
+            lat:
+              req.body.location.lat !== undefined && req.body.location.lat !== null
+                ? Number(req.body.location.lat)
+                : null,
+            lng:
+              req.body.location.lng !== undefined && req.body.location.lng !== null
+                ? Number(req.body.location.lng)
+                : null,
+            city:
+              typeof req.body.location.city === 'string'
+                ? req.body.location.city
+                : null,
+            source:
+              typeof req.body.location.source === 'string'
+                ? req.body.location.source
+                : null,
+          }
+        : null;
+
+    const activeTenantSlug =
+      typeof req.body?.activeTenantSlug === 'string'
+        ? req.body.activeTenantSlug
+        : null;
+    const preferredDate =
+      typeof req.body?.date === 'string' ? req.body.date : null;
+
+    try {
+      const result = await handlePublicAiChat({
+        req,
+        message,
+        history,
+        clientLocation,
+        activeTenantSlug,
+        preferredDate,
+        state: dbEngine.getState(),
+        hasSlotConflict,
+      });
+      res.json(result);
+    } catch (err) {
+      console.error('[POST /api/public/ai-chat] Error:', err);
+      res.status(500).json({
+        error: 'Asisten AI sedang sibuk. Silakan coba beberapa saat lagi.',
+      });
+    }
   });
 
   app.get('/api/public/tenants', (req: Request, res: Response) => {

@@ -26,6 +26,7 @@ import {
   formatRp,
 } from '../lib/api';
 import { ConfirmDialog, type ConfirmDialogState } from './ConfirmDialog';
+import { PublicAiChatWidget } from './PublicAiChatWidget';
 import type {
   Court,
   Player,
@@ -124,8 +125,12 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters & Geolocation
+  // Filters & Geolocation (auto-tracked on public page access)
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationCity, setLocationCity] = useState<string | null>(null);
+  const [locationSource, setLocationSource] = useState<
+    'gps' | 'vercel_geo' | 'cloudflare_geo' | 'unavailable'
+  >('unavailable');
   const [geoStatus, setGeoStatus] = useState<string>('');
   const [cityFilter, setCityFilter] = useState('all');
   const [floorFilter, setFloorFilter] = useState('all');
@@ -298,28 +303,64 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
       .catch(() => setQuote(null));
   }, [selectedSlot, scheduleDate, voucherCode, paymentMethod, currentUser, scheduleData]);
 
-  const handleDetectLocation = () => {
+  const handleDetectLocation = (silent = false) => {
     if (!navigator.geolocation) {
-      setGeoStatus('Browser tidak mendukung GPS. Gunakan filter kota di bawah.');
+      if (!silent) {
+        setGeoStatus('Browser tidak mendukung GPS. Gunakan filter kota di bawah.');
+      }
       return;
     }
-    setGeoStatus('Mendeteksi koordinat Anda...');
+    if (!silent) {
+      setGeoStatus('Mendeteksi koordinat Anda...');
+    }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setCoords({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
         });
-        setGeoStatus('Lokasi terdeteksi — diurutkan dari GOR terdekat.');
+        setLocationSource('gps');
+        setGeoStatus('Lokasi terdeteksi otomatis — diurutkan dari GOR terdekat.');
       },
       () => {
-        setGeoStatus(
-          'Izin GPS tidak diberikan. Menampilkan GOR aktif di semua kota.'
-        );
+        if (!silent) {
+          setGeoStatus(
+            'Izin GPS tidak diberikan. Menampilkan GOR aktif di semua kota.'
+          );
+        }
       },
-      { timeout: 6000 }
+      { timeout: 6000, maximumAge: 300_000 }
     );
   };
+
+  // Automatic location tracking when user accesses the public page
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getPublicLocation()
+      .then((res) => {
+        if (cancelled) return;
+        const loc = res.location;
+        if (loc.city) setLocationCity(loc.city);
+        if (loc.lat != null && loc.lng != null) {
+          setCoords((prev) => prev ?? { lat: loc.lat!, lng: loc.lng! });
+          setLocationSource((prev) => (prev === 'gps' ? prev : loc.source));
+          setGeoStatus((prev) =>
+            prev
+              ? prev
+              : `Lokasi terdeteksi otomatis${loc.city ? ` (${loc.city})` : ''} — diurutkan dari GOR terdekat.`
+          );
+        }
+      })
+      .catch(() => {
+        // Ignore network/header fallback errors
+      });
+
+    handleDetectLocation(true);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const executeOnlineBooking = async (userObj: Player) => {
     if (!selectedSlot || !scheduleData) return;
@@ -447,6 +488,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
     }
   };
 
+  const renderMainView = () => {
   // =========================================================================
   // VIEW B: ZERO-FRICTION PUBLIC GOR LINK SCHEDULE (app.com/{slug-gor})
   // =========================================================================
@@ -1304,7 +1346,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleDetectLocation}
+                  onClick={() => handleDetectLocation(false)}
                   className="font-display inline-flex items-center gap-2 border-2 border-[#212120] bg-transparent px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-[#212120] transition-colors hover:bg-[#E0FF4F]"
                 >
                   <LocateFixed className="h-4 w-4" />
@@ -1417,7 +1459,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
           </div>
           <button
             type="button"
-            onClick={handleDetectLocation}
+            onClick={() => handleDetectLocation(false)}
             className="font-display inline-flex items-center gap-2 rounded-full border-2 border-[#212120] bg-white px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[#212120] transition-colors hover:bg-[#E0FF4F]"
           >
             <LocateFixed className="h-4 w-4" />
@@ -1650,5 +1692,30 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
         </div>
       </section>
     </div>
+  );
+  };
+
+  const nearestGor = tenants.length > 0 ? tenants[0] : null;
+
+  return (
+    <>
+      {renderMainView()}
+      <PublicAiChatWidget
+        coords={coords}
+        locationCity={locationCity}
+        locationSource={locationSource}
+        nearestGorName={nearestGor?.tenant.name ?? null}
+        nearestGorDistanceKm={nearestGor?.distanceKm ?? null}
+        activeTenantSlug={selectedSlug}
+        activeTenantName={scheduleData?.tenant.name ?? null}
+        scheduleDate={scheduleDate}
+        onRequestGps={() => handleDetectLocation(false)}
+        onSelectGor={(slug) => {
+          setSelectedSlug(slug);
+          setScheduleDate(todayStr());
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
+    </>
   );
 };

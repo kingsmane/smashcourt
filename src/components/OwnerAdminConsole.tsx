@@ -51,8 +51,9 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
 }) => {
   const [tab, setTab] = useState<ConsoleTab>('courts');
   const [saSubTab, setSaSubTab] = useState<
-    'reports' | 'tenants' | 'users' | 'payments' | 'history'
+    'reports' | 'tenants' | 'users' | 'payments'
   >('reports');
+  const [saFinanceSubView, setSaFinanceSubView] = useState<'payouts' | 'logs'>('payouts');
   const todayIsoLocal = new Date().toISOString().slice(0, 10);
   const [saReportMode, setSaReportMode] = useState<'daily' | 'monthly' | 'range'>('monthly');
   const [saReportDate, setSaReportDate] = useState(todayIsoLocal);
@@ -3284,87 +3285,109 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         </div>
       )}
 
-      {/* TAB 5: SUPER ADMIN PLATFORM (Full Multi-Tenant, User/RBAC, Payment/Payout, Activation History) */}
+      {/* TAB 5: SUPER ADMIN PLATFORM (Clean 4-Tab Architecture — Zero Duplicate KPIs/Tables) */}
       {tab === 'super_admin' && superOverview && (
-        <div className="mt-6 space-y-6">
-          {/* 4 Platform KPI Cards */}
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="border border-[#212120]/15 border-l-4 border-l-[#212120] bg-white p-4 shadow-xs">
-              <div className="text-xs font-medium text-[#4F4F4E]">Tenant GOR Aktif</div>
-              <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
-                {superOverview.stats.activeTenants} / {superOverview.stats.totalTenants}
-              </div>
-              <div className="mt-0.5 text-xs text-[#4F4F4E]">
-                {superOverview.stats.totalUsers} User ({superOverview.stats.totalPlayers} Pemain)
-              </div>
+        <div className="mt-5 space-y-5">
+          {/* Compact 1-Row Platform Health Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-[#212120]/15 bg-[#212120] px-5 py-3 text-xs text-white">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              <span>
+                <strong className="text-[#E0FF4F]">
+                  {superOverview.stats.activeTenants}/{superOverview.stats.totalTenants}
+                </strong>{' '}
+                GOR Aktif
+              </span>
+              <span className="text-white/30">|</span>
+              <span>
+                MRR:{' '}
+                <strong className="font-sans tabular-nums text-[#E0FF4F]">
+                  {formatRp(superOverview.stats.mrr)}
+                </strong>
+              </span>
+              <span className="text-white/30">|</span>
+              <span>
+                <strong className="text-white">{superOverview.stats.totalUsers}</strong> User (
+                {superOverview.stats.totalPlayers} Pemain)
+              </span>
+              {saReport && saReport.tenantCounts.overdue > 0 && (
+                <>
+                  <span className="text-white/30">|</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSaSubTab('tenants');
+                      setSaBillingFilter('overdue');
+                    }}
+                    className="bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700"
+                  >
+                    {saReport.tenantCounts.overdue} Lewat Pembayaran
+                  </button>
+                </>
+              )}
             </div>
-            <div className="border border-[#212120]/15 border-l-4 border-l-emerald-600 bg-white p-4 shadow-xs">
-              <div className="text-xs font-medium text-[#4F4F4E]">MRR Langganan SaaS</div>
-              <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-emerald-700">
-                {formatRp(superOverview.stats.mrr)}
-              </div>
-              <div className="mt-0.5 text-xs text-[#4F4F4E]">
-                Fee Layanan: {formatRp(superOverview.stats.totalPlatformFee)}
-              </div>
-            </div>
-            <div className="border border-[#212120]/15 border-l-4 border-l-[#00434A] bg-white p-4 shadow-xs">
-              <div className="text-xs font-medium text-[#4F4F4E]">GMV QRIS Dinamis</div>
-              <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
-                {formatRp(superOverview.stats.totalPgGmv)}
-              </div>
-              <div className="mt-0.5 text-xs text-[#4F4F4E]">
-                Total Payout: {formatRp(superOverview.stats.totalPayouts)}
-              </div>
-            </div>
-            <div className="border border-[#212120]/15 border-l-4 border-l-amber-500 bg-white p-4 shadow-xs">
-              <div className="text-xs font-medium text-[#4F4F4E]">Antrean Verifikasi KYC</div>
-              <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-amber-700">
-                {superOverview.stats.pendingKycCount} Tenant
-              </div>
-              <div className="mt-0.5 text-xs text-[#4F4F4E]">
-                Sub-Account QRIS Dinamis
-              </div>
-            </div>
-          </div>
-
-          {/* Super Admin Sub-Navigation */}
-          <div className="flex flex-wrap gap-2 border-b border-[#212120]/15 pb-3">
-            {[
-              { id: 'reports', label: 'Laporan Platform & Langganan' },
-              { id: 'tenants', label: `Kelola Tenant GOR (${superOverview.tenantSummaries.length})` },
-              { id: 'users', label: `User & Pemain RBAC (${superOverview.users.length})` },
-              { id: 'payments', label: `Pembayaran & Payout (${superOverview.payments.length})` },
-              { id: 'history', label: `Riwayat Aktivasi & Log (${superOverview.activationHistory.length})` },
-            ].map((sub) => (
+            {superOverview.stats.pendingKycCount > 0 && (
               <button
-                key={sub.id}
                 type="button"
-                onClick={() =>
-                  setSaSubTab(
-                    sub.id as 'reports' | 'tenants' | 'users' | 'payments' | 'history'
-                  )
-                }
-                className={`px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
-                  saSubTab === sub.id
-                    ? 'bg-[#212120] text-[#E0FF4F]'
-                    : 'border border-[#212120]/20 bg-white text-[#212120] hover:bg-[#EFF0EC]'
-                }`}
+                onClick={() => {
+                  setSaSubTab('tenants');
+                  setSaBillingFilter('all');
+                }}
+                className="bg-amber-400 px-2.5 py-1 text-[11px] font-black uppercase text-[#212120] hover:bg-[#E0FF4F]"
               >
-                {sub.label}
+                {superOverview.stats.pendingKycCount} Antrean KYC →
               </button>
-            ))}
+            )}
           </div>
 
-          {/* SUB-TAB 0: LAPORAN PLATFORM, PENDAPATAN SAAS, FEE SUB-ACCOUNT & STATUS LANGGANAN */}
+          {/* Clean 4-Tab Segmented Navigation Bar */}
+          <div className="grid grid-cols-2 gap-1.5 border border-[#212120]/20 bg-white p-1.5 sm:grid-cols-4">
+            {[
+              { id: 'reports', label: 'Laporan Keuangan', icon: BarChart3 },
+              {
+                id: 'tenants',
+                label: `Tenant & Langganan (${superOverview.tenantSummaries.length})`,
+                icon: Building2,
+              },
+              {
+                id: 'users',
+                label: `Manajemen User (${superOverview.users.length})`,
+                icon: Users,
+              },
+              {
+                id: 'payments',
+                label: 'Transaksi & Log',
+                icon: CreditCard,
+              },
+            ].map((sub) => {
+              const Icon = sub.icon;
+              const isActive = saSubTab === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() =>
+                    setSaSubTab(sub.id as 'reports' | 'tenants' | 'users' | 'payments')
+                  }
+                  className={`flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors ${
+                    isActive
+                      ? 'bg-[#212120] text-[#E0FF4F]'
+                      : 'bg-transparent text-[#212120] hover:bg-[#EFF0EC]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{sub.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* TAB 1: LAPORAN KEUANGAN PLATFORM (Harian / Bulanan / Range + Export) */}
           {saSubTab === 'reports' && (
-            <div className="space-y-6">
-              {/* Filter Bar: Harian / Bulanan / Range Periode + Export */}
-              <div className="border border-[#212120]/15 bg-white p-5">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
-                      Filter Periode:
-                    </span>
+            <div className="space-y-5">
+              {/* Filter Bar */}
+              <div className="border border-[#212120]/15 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {(
                       [
                         { id: 'daily', label: 'Harian' },
@@ -3376,24 +3399,21 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                         key={m.id}
                         type="button"
                         onClick={() => setSaReportMode(m.id)}
-                        className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${
+                        className={`px-3 py-1.5 text-xs font-bold uppercase tracking-wider ${
                           saReportMode === m.id
                             ? 'bg-[#212120] text-[#E0FF4F]'
-                            : 'border border-[#212120]/25 bg-white text-[#212120] hover:bg-[#EFF0EC]'
+                            : 'border border-[#212120]/20 bg-white text-[#212120] hover:bg-[#EFF0EC]'
                         }`}
                       >
                         {m.label}
                       </button>
                     ))}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
                     {saReportMode === 'daily' && (
                       <input
                         type="date"
                         value={saReportDate}
                         onChange={(e) => setSaReportDate(e.target.value)}
-                        className="border border-[#212120]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#212120]"
+                        className="ml-1 border border-[#212120]/25 bg-white px-2.5 py-1.5 text-xs font-bold text-[#212120]"
                       />
                     )}
                     {saReportMode === 'monthly' && (
@@ -3401,27 +3421,29 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                         type="month"
                         value={saReportMonth}
                         onChange={(e) => setSaReportMonth(e.target.value)}
-                        className="border border-[#212120]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#212120]"
+                        className="ml-1 border border-[#212120]/25 bg-white px-2.5 py-1.5 text-xs font-bold text-[#212120]"
                       />
                     )}
                     {saReportMode === 'range' && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <div className="ml-1 flex items-center gap-1.5 text-xs">
                         <input
                           type="date"
                           value={saReportStart}
                           onChange={(e) => setSaReportStart(e.target.value)}
-                          className="border border-[#212120]/25 bg-white px-2.5 py-1.5 font-bold text-[#212120]"
+                          className="border border-[#212120]/25 bg-white px-2 py-1.5 font-bold text-[#212120]"
                         />
                         <span className="font-bold text-[#4F4F4E]">s/d</span>
                         <input
                           type="date"
                           value={saReportEnd}
                           onChange={(e) => setSaReportEnd(e.target.value)}
-                          className="border border-[#212120]/25 bg-white px-2.5 py-1.5 font-bold text-[#212120]"
+                          className="border border-[#212120]/25 bg-white px-2 py-1.5 font-bold text-[#212120]"
                         />
                       </div>
                     )}
+                  </div>
 
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={loadSaReport}
@@ -3435,7 +3457,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                       type="button"
                       onClick={handleExportSaReportCsv}
                       disabled={!saReport}
-                      className="inline-flex items-center gap-1.5 border border-[#212120]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#212120] hover:bg-[#EFF0EC] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 border border-[#212120]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#212120] hover:bg-[#EFF0EC] disabled:opacity-50"
                     >
                       <Download className="h-3.5 w-3.5" />
                       CSV
@@ -3444,29 +3466,28 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                       type="button"
                       onClick={handleExportSaReportExcel}
                       disabled={!saReport}
-                      className="inline-flex items-center gap-1.5 bg-[#212120] px-3 py-1.5 text-xs font-bold text-[#E0FF4F] hover:bg-[#00434A] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 bg-[#212120] px-3 py-1.5 text-xs font-bold text-[#E0FF4F] hover:bg-[#00434A] disabled:opacity-50"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Excel (.xls)
+                      Excel
                     </button>
                   </div>
                 </div>
-
                 {saReport && (
-                  <p className="mt-2.5 text-xs text-[#4F4F4E]">
-                    Menampilkan periode{' '}
+                  <p className="mt-2 text-xs text-[#4F4F4E]">
+                    Periode{' '}
                     <strong className="text-[#212120]">
                       {saReport.filter.rangeStart} s/d {saReport.filter.rangeEnd}
                     </strong>{' '}
-                    ({saReport.filter.daysInPeriod} hari · {saReport.financialSummary.transactionCount}{' '}
-                    transaksi terverifikasi).
+                    ({saReport.filter.daysInPeriod} hari ·{' '}
+                    {saReport.financialSummary.transactionCount} transaksi terverifikasi)
                   </p>
                 )}
               </div>
 
               {saReport && (
                 <>
-                  {/* 4 Financial KPI Cards for Selected Period */}
+                  {/* 4 Focused Financial KPI Cards */}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="border border-[#212120]/15 border-l-4 border-l-emerald-600 bg-white p-4">
                       <div className="text-xs font-medium text-[#4F4F4E]">
@@ -3476,7 +3497,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                         {formatRp(saReport.financialSummary.saasRevenue)}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
-                        MRR Aktif: {formatRp(saReport.financialSummary.mrr)}/bulan
+                        MRR Aktif: {formatRp(saReport.financialSummary.mrr)}/bln
                       </div>
                     </div>
                     <div className="border border-[#212120]/15 border-l-4 border-l-[#00434A] bg-white p-4">
@@ -3487,8 +3508,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                         {formatRp(saReport.financialSummary.subAccountFeeRevenue)}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
-                        {saReport.tenantCounts.verifiedSubAccount} Sub-Account aktif ·{' '}
-                        {saReport.tenantCounts.pendingKyc} pending KYC
+                        {saReport.tenantCounts.verifiedSubAccount} Sub-Account aktif
                       </div>
                     </div>
                     <div className="border border-[#212120]/15 border-l-4 border-l-[#212120] bg-white p-4">
@@ -3499,230 +3519,26 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                         {formatRp(saReport.financialSummary.totalPlatformIncome)}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
-                        SaaS + Biaya Layanan Sub-Account
+                        SaaS + Fee Sub-Account
                       </div>
                     </div>
                     <div className="border border-[#212120]/15 border-l-4 border-l-amber-500 bg-white p-4">
                       <div className="text-xs font-medium text-[#4F4F4E]">
-                        GMV QRIS Dinamis &amp; Payout
+                        GMV QRIS &amp; Payout
                       </div>
                       <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
                         {formatRp(saReport.financialSummary.pgGmv)}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
-                        Payout dicairkan: {formatRp(saReport.financialSummary.payoutTotal)}
+                        Payout: {formatRp(saReport.financialSummary.payoutTotal)}
                       </div>
                     </div>
                   </div>
 
-                  {/* 5 Clickable Tenant Activation & Overdue Status Cards */}
-                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                    {(
-                      [
-                        {
-                          id: 'all',
-                          label: 'Total Tenant / GOR',
-                          count: saReport.tenantCounts.total,
-                          accent: 'border-l-[#212120] text-[#212120]',
-                        },
-                        {
-                          id: 'active',
-                          label: 'Aktif Normal',
-                          count: saReport.tenantCounts.active,
-                          accent: 'border-l-emerald-600 text-emerald-700',
-                        },
-                        {
-                          id: 'expiring_soon',
-                          label: 'Akan Berakhir (≤7h)',
-                          count: saReport.tenantCounts.expiringSoon,
-                          accent: 'border-l-amber-500 text-amber-700',
-                        },
-                        {
-                          id: 'overdue',
-                          label: 'Lewat Pembayaran',
-                          count: saReport.tenantCounts.overdue,
-                          accent: 'border-l-red-600 text-red-700',
-                        },
-                        {
-                          id: 'suspended',
-                          label: 'Disuspend',
-                          count: saReport.tenantCounts.suspended,
-                          accent: 'border-l-slate-500 text-slate-600',
-                        },
-                      ] as const
-                    ).map((card) => (
-                      <button
-                        key={card.id}
-                        type="button"
-                        onClick={() => setSaBillingFilter(card.id)}
-                        className={`border border-[#212120]/15 border-l-4 p-3.5 text-left transition-colors ${
-                          card.accent
-                        } ${
-                          saBillingFilter === card.id
-                            ? 'bg-[#E0FF4F]/35 ring-1 ring-[#212120]'
-                            : 'bg-white hover:bg-[#FAFAFA]'
-                        }`}
-                      >
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#4F4F4E]">
-                          {card.label}
-                        </div>
-                        <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums">
-                          {card.count}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Tabel Monitoring Status Aktivasi, Masa Langganan, Overdue & Kontribusi per Tenant */}
-                  <div className="border border-[#212120]/15 bg-white">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3.5">
-                      <div>
-                        <h3 className="text-sm font-bold text-[#212120]">
-                          Monitoring Tenant, Masa Aktif Langganan &amp; Pendapatan per GOR
-                        </h3>
-                        <p className="text-xs text-[#4F4F4E]">
-                          Diurutkan otomatis dari tenant yang lewat pembayaran / segera berakhir.
-                        </p>
-                      </div>
-                      <input
-                        type="text"
-                        value={saReportSearch}
-                        onChange={(e) => setSaReportSearch(e.target.value)}
-                        placeholder="Cari nama GOR, kota, atau owner..."
-                        className="w-full border border-[#212120]/25 bg-white px-3 py-1.5 text-xs sm:w-64"
-                      />
-                    </div>
-
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
-                            <th className="px-4 py-3 font-semibold">Tenant GOR &amp; Owner</th>
-                            <th className="px-4 py-3 font-semibold">Paket SaaS</th>
-                            <th className="px-4 py-3 font-semibold">Status &amp; Masa Aktif</th>
-                            <th className="px-4 py-3 font-semibold">Sub-Account</th>
-                            <th className="px-4 py-3 text-right font-semibold">SaaS + Fee Periode</th>
-                            <th className="px-4 py-3 text-right font-semibold">Aksi Cepat</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {saReport.tenantReports
-                            .filter((r) => {
-                              if (saBillingFilter !== 'all' && r.billingStatus !== saBillingFilter) {
-                                return false;
-                              }
-                              const q = saReportSearch.trim().toLowerCase();
-                              if (!q) return true;
-                              return (
-                                r.tenantName.toLowerCase().includes(q) ||
-                                r.city.toLowerCase().includes(q) ||
-                                (r.ownerEmail || '').toLowerCase().includes(q)
-                              );
-                            })
-                            .map((r) => (
-                              <tr key={r.tenantId}>
-                                <td className="px-4 py-3">
-                                  <div className="font-bold text-[#212120]">{r.tenantName}</div>
-                                  <div className="text-[#4F4F4E]">
-                                    {r.city} · {r.courtsCount} lap · {r.ownerEmail || 'Tanpa owner'}
-                                  </div>
-                                </td>
-                                <td className="px-4 py-3">
-                                  <div className="font-bold text-[#212120]">{r.planName}</div>
-                                  <div className="font-sans tabular-nums text-[#4F4F4E]">
-                                    {formatRp(r.planPriceMonthly)}/bln
-                                  </div>
-                                </td>
-                                <td className="px-4 py-3">
-                                  <span
-                                    className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                      r.billingStatus === 'overdue'
-                                        ? 'bg-red-100 text-red-800'
-                                        : r.billingStatus === 'expiring_soon'
-                                        ? 'bg-amber-100 text-amber-800'
-                                        : r.billingStatus === 'suspended'
-                                        ? 'bg-slate-200 text-slate-700'
-                                        : 'bg-emerald-100 text-emerald-800'
-                                    }`}
-                                  >
-                                    {r.billingStatus === 'overdue'
-                                      ? `Lewat ${Math.abs(r.daysRemaining)} hari`
-                                      : r.billingStatus === 'expiring_soon'
-                                      ? `Berakhir ${r.daysRemaining} hari lagi`
-                                      : r.billingStatus === 'suspended'
-                                      ? 'Disuspend'
-                                      : `Aktif (${r.daysRemaining} hari)`}
-                                  </span>
-                                  <div className="mt-1 font-mono text-[11px] text-[#4F4F4E]">
-                                    s/d {r.subscriptionExpiresAt}
-                                  </div>
-                                </td>
-                                <td className="px-4 py-3">
-                                  <div className="font-semibold">
-                                    {r.kycStatus === 'verified' ? (
-                                      <span className="text-emerald-700">Verified</span>
-                                    ) : r.kycStatus === 'pending' ? (
-                                      <span className="text-amber-700">Pending KYC</span>
-                                    ) : (
-                                      <span className="text-[#4F4F4E]">Manual</span>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] text-[#4F4F4E]">
-                                    GMV: {formatRp(r.periodPgGmv)}
-                                  </div>
-                                </td>
-                                <td className="px-4 py-3 text-right font-sans tabular-nums">
-                                  <div className="font-extrabold text-[#212120]">
-                                    {formatRp(r.periodTotalContribution)}
-                                  </div>
-                                  <div className="text-[11px] text-[#4F4F4E]">
-                                    SaaS {formatRp(r.periodSaasRevenue)} · Fee{' '}
-                                    {formatRp(r.periodSubAccountFee)}
-                                  </div>
-                                </td>
-                                <td className="px-4 py-3 text-right">
-                                  <div className="inline-flex flex-wrap justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleSaExtendTenant(r.tenantId, r.tenantName, 30)
-                                      }
-                                      className="bg-[#212120] px-2.5 py-1 text-[11px] font-bold text-[#E0FF4F] hover:bg-[#00434A]"
-                                    >
-                                      +30 Hari
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleSaTenantUpdate(
-                                          r.tenantId,
-                                          { isActive: !r.isActive },
-                                          r.isActive
-                                            ? `${r.tenantName} disuspend.`
-                                            : `${r.tenantName} diaktifkan kembali.`
-                                        )
-                                      }
-                                      className={`px-2.5 py-1 text-[11px] font-bold ${
-                                        r.isActive
-                                          ? 'border border-red-300 text-red-700 hover:bg-red-50'
-                                          : 'bg-emerald-700 text-white'
-                                      }`}
-                                    >
-                                      {r.isActive ? 'Suspend' : 'Aktifkan'}
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* Tabel Rekap Harian Transaksi & Biaya Layanan Sub-Account */}
+                  {/* Daily Financial Breakdown Table */}
                   <div className="border border-[#212120]/15 bg-white">
                     <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3 text-sm font-bold text-[#212120]">
-                      Rincian Harian Transaksi &amp; Biaya Layanan Sub-Account ({saReport.filter.rangeStart} s/d {saReport.filter.rangeEnd})
+                      Rincian Harian Pendapatan &amp; Biaya Layanan Sub-Account
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
@@ -3730,17 +3546,17 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                           <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
                             <th className="px-4 py-2.5 font-semibold">Tanggal</th>
                             <th className="px-4 py-2.5 text-right font-semibold">Transaksi</th>
-                            <th className="px-4 py-2.5 text-right font-semibold">GMV QRIS</th>
-                            <th className="px-4 py-2.5 text-right font-semibold">Biaya Layanan Sub-Account</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">GMV PG</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">Fee Sub-Account</th>
                             <th className="px-4 py-2.5 text-right font-semibold">Estimasi SaaS/Hari</th>
-                            <th className="px-4 py-2.5 text-right font-semibold">Payout Dicairkan</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">Payout</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {saReport.dailyBreakdown.length === 0 ? (
                             <tr>
                               <td colSpan={6} className="px-4 py-6 text-center text-[#4F4F4E]">
-                                Belum ada transaksi pembayaran pada periode yang dipilih.
+                                Belum ada transaksi pada periode ini.
                               </td>
                             </tr>
                           ) : (
@@ -3776,125 +3592,233 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
             </div>
           )}
 
-          {/* SUB-TAB A: KELOLA TENANT GOR & VERIFIKASI KYC */}
+          {/* TAB 2: TENANT & LANGGANAN (Unified Management, Masa Aktif, Overdue, KYC & Paket) */}
           {saSubTab === 'tenants' && (
-            <div className="overflow-x-auto border border-[#212120]/15 bg-white">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
-                    <th className="px-4 py-3 font-semibold">Tenant GOR &amp; Owner</th>
-                    <th className="px-4 py-3 font-semibold">Status</th>
-                    <th className="px-4 py-3 font-semibold">Paket Langganan</th>
-                    <th className="px-4 py-3 font-semibold">Lapangan / Staf</th>
-                    <th className="px-4 py-3 font-semibold">KYC QRIS</th>
-                    <th className="px-4 py-3 text-right font-semibold">Aksi Admin</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {superOverview.tenantSummaries.map((item) => (
-                    <tr key={item.tenant.id}>
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-[#212120]">{item.tenant.name}</div>
-                        <div className="text-[#4F4F4E]">
-                          {item.tenant.city} · /{item.tenant.slug}
-                        </div>
-                        <div className="mt-0.5 text-[#00434A]">
-                          Owner: {item.ownerEmail || 'Belum ditautkan'} · Aktif s/d{' '}
-                          {item.tenant.subscriptionExpiresAt}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-block px-2 py-1 text-xs font-bold ${
-                            item.tenant.isActive
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-red-100 text-red-800'
-                          }`}
-                        >
-                          {item.tenant.isActive ? 'Aktif' : 'Disuspend'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          value={item.tenant.subscriptionPlanId}
-                          onChange={(e) =>
-                            handleSaTenantUpdate(
-                              item.tenant.id,
-                              {
-                                subscriptionPlanId: e.target.value as
-                                  | 'starter'
-                                  | 'growth'
-                                  | 'pro',
-                              },
-                              `Paket ${item.tenant.name} diubah ke ${e.target.value.toUpperCase()}.`
-                            )
-                          }
-                          className="border border-[#212120]/25 bg-white px-2.5 py-1.5 text-xs font-bold text-[#212120]"
-                        >
-                          <option value="starter">Starter (Rp25rb)</option>
-                          <option value="growth">Growth (Rp50rb)</option>
-                          <option value="pro">Pro (Rp120rb)</option>
-                        </select>
-                      </td>
-                      <td className="px-4 py-3 font-sans tabular-nums text-[#212120]">
-                        {item.courtsCount}/{item.plan.maxCourts ?? '∞'} lap · {item.staffCount}{' '}
-                        staf
-                      </td>
-                      <td className="px-4 py-3 font-semibold">
-                        {item.paymentSettings.kycStatus === 'verified' ? (
-                          <span className="text-emerald-700">Terverifikasi</span>
-                        ) : item.paymentSettings.kycStatus === 'pending' ? (
-                          <span className="text-amber-700">Menunggu Review</span>
-                        ) : (
-                          <span className="text-[#4F4F4E]">Manual Saja</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleSaTenantUpdate(
-                                item.tenant.id,
-                                { isActive: !item.tenant.isActive },
-                                item.tenant.isActive
-                                  ? `${item.tenant.name} disuspend.`
-                                  : `${item.tenant.name} diaktifkan kembali.`
-                              )
-                            }
-                            className={`px-2.5 py-1.5 font-bold ${
-                              item.tenant.isActive
-                                ? 'border border-red-300 text-red-700 hover:bg-red-50'
-                                : 'bg-emerald-700 text-white'
-                            }`}
-                          >
-                            {item.tenant.isActive ? 'Suspend' : 'Aktifkan'}
-                          </button>
-                          {item.paymentSettings.kycStatus === 'pending' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleVerifyKyc(item.tenant.id, true)}
-                                className="inline-flex items-center gap-1 bg-emerald-700 px-2.5 py-1.5 font-bold text-white"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                ACC KYC
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleVerifyKyc(item.tenant.id, false)}
-                                className="border border-[#212120]/25 px-2.5 py-1.5 font-semibold text-[#212120]"
-                              >
-                                Tolak
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
+            <div className="space-y-4">
+              {/* Filter & Search Bar */}
+              <div className="space-y-3 border border-[#212120]/15 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'all',
+                          label: `Semua (${saReport?.tenantCounts.total ?? superOverview.tenantSummaries.length})`,
+                        },
+                        {
+                          id: 'active',
+                          label: `Aktif (${saReport?.tenantCounts.active ?? superOverview.stats.activeTenants})`,
+                        },
+                        {
+                          id: 'expiring_soon',
+                          label: `≤7 Hari (${saReport?.tenantCounts.expiringSoon ?? 0})`,
+                        },
+                        {
+                          id: 'overdue',
+                          label: `Lewat Bayar (${saReport?.tenantCounts.overdue ?? 0})`,
+                        },
+                        {
+                          id: 'suspended',
+                          label: `Disuspend (${saReport?.tenantCounts.suspended ?? 0})`,
+                        },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setSaBillingFilter(f.id)}
+                        className={`px-3 py-1.5 text-xs font-bold ${
+                          saBillingFilter === f.id
+                            ? f.id === 'overdue'
+                              ? 'bg-red-600 text-white'
+                              : 'bg-[#212120] text-[#E0FF4F]'
+                            : 'border border-[#212120]/20 bg-white text-[#212120] hover:bg-[#EFF0EC]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={saReportSearch}
+                    onChange={(e) => setSaReportSearch(e.target.value)}
+                    placeholder="Cari nama GOR, kota, atau owner..."
+                    className="w-full border border-[#212120]/25 bg-[#FAFAFA] px-3 py-1.5 text-xs focus:border-[#212120] focus:bg-white focus:outline-none sm:w-64"
+                  />
+                </div>
+              </div>
+
+              {/* Single Unified Tenant Table */}
+              <div className="overflow-x-auto border border-[#212120]/15 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                      <th className="px-4 py-3 font-semibold">Tenant GOR &amp; Owner</th>
+                      <th className="px-4 py-3 font-semibold">Paket Langganan</th>
+                      <th className="px-4 py-3 font-semibold">Status &amp; Masa Aktif</th>
+                      <th className="px-4 py-3 font-semibold">KYC Sub-Account</th>
+                      <th className="px-4 py-3 text-right font-semibold">Aksi Admin</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {superOverview.tenantSummaries
+                      .map((item) => {
+                        const rep = saReport?.tenantReports.find(
+                          (r) => r.tenantId === item.tenant.id
+                        );
+                        const todayMs = new Date(`${todayIsoLocal}T00:00:00`).getTime();
+                        const expMs = new Date(
+                          `${item.tenant.subscriptionExpiresAt}T00:00:00`
+                        ).getTime();
+                        const daysRemaining =
+                          rep?.daysRemaining ??
+                          (Number.isFinite(expMs)
+                            ? Math.ceil((expMs - todayMs) / 86400_000)
+                            : 0);
+                        const billingStatus =
+                          rep?.billingStatus ??
+                          (!item.tenant.isActive
+                            ? 'suspended'
+                            : daysRemaining < 0
+                            ? 'overdue'
+                            : daysRemaining <= 7
+                            ? 'expiring_soon'
+                            : 'active');
+                        return { item, daysRemaining, billingStatus };
+                      })
+                      .filter(({ item, billingStatus }) => {
+                        if (saBillingFilter !== 'all' && billingStatus !== saBillingFilter) {
+                          return false;
+                        }
+                        const q = saReportSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          item.tenant.name.toLowerCase().includes(q) ||
+                          item.tenant.city.toLowerCase().includes(q) ||
+                          (item.ownerEmail || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map(({ item, daysRemaining, billingStatus }) => (
+                        <tr key={item.tenant.id}>
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-[#212120]">{item.tenant.name}</div>
+                            <div className="text-[#4F4F4E]">
+                              {item.tenant.city} · {item.courtsCount}/{item.plan.maxCourts ?? '∞'}{' '}
+                              lap · {item.staffCount} staf
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-[#00434A]">
+                              Owner: {item.ownerEmail || 'Belum ditautkan'}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <select
+                              value={item.tenant.subscriptionPlanId}
+                              onChange={(e) =>
+                                handleSaTenantUpdate(
+                                  item.tenant.id,
+                                  {
+                                    subscriptionPlanId: e.target.value as
+                                      | 'starter'
+                                      | 'growth'
+                                      | 'pro',
+                                  },
+                                  `Paket ${item.tenant.name} diubah ke ${e.target.value.toUpperCase()}.`
+                                )
+                              }
+                              className="border border-[#212120]/25 bg-white px-2 py-1 text-xs font-bold text-[#212120]"
+                            >
+                              <option value="starter">Starter (Rp25rb)</option>
+                              <option value="growth">Growth (Rp50rb)</option>
+                              <option value="pro">Pro (Rp120rb)</option>
+                            </select>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                billingStatus === 'overdue'
+                                  ? 'bg-red-100 text-red-800'
+                                  : billingStatus === 'expiring_soon'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : billingStatus === 'suspended'
+                                  ? 'bg-slate-200 text-slate-700'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {billingStatus === 'overdue'
+                                ? `Lewat ${Math.abs(daysRemaining)} hari`
+                                : billingStatus === 'expiring_soon'
+                                ? `Sisa ${daysRemaining} hari`
+                                : billingStatus === 'suspended'
+                                ? 'Disuspend'
+                                : `Aktif (${daysRemaining}h)`}
+                            </span>
+                            <div className="mt-1 font-mono text-[11px] text-[#4F4F4E]">
+                              s/d {item.tenant.subscriptionExpiresAt}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 font-semibold">
+                            {item.paymentSettings.kycStatus === 'verified' ? (
+                              <span className="text-emerald-700">Terverifikasi</span>
+                            ) : item.paymentSettings.kycStatus === 'pending' ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-amber-700">Review KYC</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerifyKyc(item.tenant.id, true)}
+                                  className="bg-emerald-700 px-2 py-0.5 text-[10px] font-bold text-white"
+                                >
+                                  ACC
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerifyKyc(item.tenant.id, false)}
+                                  className="border border-[#212120]/25 px-2 py-0.5 text-[10px] font-semibold text-[#212120]"
+                                >
+                                  Tolak
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[#4F4F4E]">Manual Saja</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex flex-wrap justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSaExtendTenant(item.tenant.id, item.tenant.name, 30)
+                                }
+                                className="bg-[#212120] px-2.5 py-1 text-[11px] font-bold text-[#E0FF4F] hover:bg-[#00434A]"
+                              >
+                                +30 Hari
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSaTenantUpdate(
+                                    item.tenant.id,
+                                    { isActive: !item.tenant.isActive },
+                                    item.tenant.isActive
+                                      ? `${item.tenant.name} disuspend.`
+                                      : `${item.tenant.name} diaktifkan kembali.`
+                                  )
+                                }
+                                className={`px-2.5 py-1 text-[11px] font-bold ${
+                                  item.tenant.isActive
+                                    ? 'border border-red-300 text-red-700 hover:bg-red-50'
+                                    : 'bg-emerald-700 text-white'
+                                }`}
+                              >
+                                {item.tenant.isActive ? 'Suspend' : 'Aktifkan'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -4204,156 +4128,182 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
             );
           })()}
 
-          {/* SUB-TAB C: MANAJEMEN PEMBAYARAN & PAYOUT PLATFORM */}
+          {/* TAB 4: TRANSAKSI, PAYOUT & LOG AKTIVASI */}
           {saSubTab === 'payments' && (
-            <div className="space-y-6">
-              {/* Tenant Payouts */}
-              <div className="border border-[#212120]/15 bg-white">
-                <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
-                  Pencairan Dana (Payout) Sub-Account Tenant
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
-                        <th className="px-4 py-2.5">Tenant GOR</th>
-                        <th className="px-4 py-2.5">Rekening Tujuan</th>
-                        <th className="px-4 py-2.5">Nominal</th>
-                        <th className="px-4 py-2.5">Ref PG</th>
-                        <th className="px-4 py-2.5">Status</th>
-                        <th className="px-4 py-2.5 text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {superOverview.payouts.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="px-4 py-6 text-center text-[#4F4F4E]">
-                            Belum ada pengajuan pencairan dana.
-                          </td>
-                        </tr>
-                      ) : (
-                        superOverview.payouts.map((po) => (
-                          <tr key={po.id}>
-                            <td className="px-4 py-3 font-bold text-[#212120]">
-                              {po.tenantName}
-                            </td>
-                            <td className="px-4 py-3 text-[#4F4F4E]">
-                              {po.bankName} {po.accountNumber} a.n. {po.accountHolder}
-                            </td>
-                            <td className="px-4 py-3 font-bold tabular-nums text-[#212120]">
-                              {formatRp(po.amount)}
-                            </td>
-                            <td className="px-4 py-3 font-mono text-[#4F4F4E]">
-                              {po.pgPayoutId}
-                            </td>
-                            <td className="px-4 py-3">
-                              <span
-                                className={`px-2 py-0.5 font-bold uppercase ${
-                                  po.status === 'completed'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {po.status}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleSaPayoutStatus(
-                                    po.id,
-                                    po.status === 'completed' ? 'processing' : 'completed'
-                                  )
-                                }
-                                className="border border-[#212120]/25 px-2.5 py-1 font-bold text-[#212120] hover:bg-[#E0FF4F]"
-                              >
-                                {po.status === 'completed'
-                                  ? 'Tandai Proses'
-                                  : 'Tandai Selesai'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+            <div className="space-y-4">
+              <div className="inline-flex border border-[#212120]/20 bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => setSaFinanceSubView('payouts')}
+                  className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${
+                    saFinanceSubView === 'payouts'
+                      ? 'bg-[#212120] text-[#E0FF4F]'
+                      : 'text-[#212120] hover:bg-[#EFF0EC]'
+                  }`}
+                >
+                  Payout &amp; Pembayaran ({superOverview.payments.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSaFinanceSubView('logs')}
+                  className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${
+                    saFinanceSubView === 'logs'
+                      ? 'bg-[#212120] text-[#E0FF4F]'
+                      : 'text-[#212120] hover:bg-[#EFF0EC]'
+                  }`}
+                >
+                  Log Aktivasi &amp; Audit ({superOverview.activationHistory.length})
+                </button>
               </div>
 
-              {/* Platform Payment Transactions */}
-              <div className="border border-[#212120]/15 bg-white">
-                <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
-                  Monitoring Transaksi Pembayaran Lintas GOR
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
-                        <th className="px-4 py-2.5">Tenant GOR</th>
-                        <th className="px-4 py-2.5">Pelanggan</th>
-                        <th className="px-4 py-2.5">Metode</th>
-                        <th className="px-4 py-2.5">Nominal</th>
-                        <th className="px-4 py-2.5">Fee Platform</th>
-                        <th className="px-4 py-2.5">Verifikator</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {superOverview.payments.map((pay) => (
-                        <tr key={pay.id}>
-                          <td className="px-4 py-3 font-bold text-[#212120]">
-                            {pay.tenantName}
-                          </td>
-                          <td className="px-4 py-3 text-[#212120]">{pay.customerName}</td>
-                          <td className="px-4 py-3 uppercase text-[#4F4F4E]">
-                            {pay.method.replace('_', ' ')}
-                          </td>
-                          <td className="px-4 py-3 font-bold tabular-nums text-[#212120]">
-                            {formatRp(pay.amount)}
-                          </td>
-                          <td className="px-4 py-3 tabular-nums text-emerald-700">
-                            {formatRp(pay.convenienceFee)}
-                          </td>
-                          <td className="px-4 py-3 text-[#4F4F4E]">
-                            {pay.verifiedBy || pay.status}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* SUB-TAB D: RIWAYAT AKTIVASI TENANT & AUDIT LOG PLATFORM */}
-          {saSubTab === 'history' && (
-            <div className="border border-[#212120]/15 bg-white">
-              <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
-                Riwayat Aktivasi Tenant &amp; Log Administrasi Platform
-              </div>
-              <div className="divide-y divide-slate-100 text-xs">
-                {superOverview.activationHistory.map((log) => (
-                  <div
-                    key={log.id}
-                    className="flex flex-wrap items-start justify-between gap-4 px-4 py-3"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="bg-[#212120] px-2 py-0.5 text-[10px] font-bold uppercase text-[#E0FF4F]">
-                          {log.action}
-                        </span>
-                        <span className="font-bold text-[#212120]">{log.tenantName}</span>
-                        <span className="text-[#4F4F4E]">oleh {log.actorName}</span>
-                      </div>
-                      <p className="mt-1 text-[#212120]">{log.detail}</p>
+              {saFinanceSubView === 'payouts' ? (
+                <div className="space-y-5">
+                  {/* Tenant Payouts */}
+                  <div className="border border-[#212120]/15 bg-white">
+                    <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
+                      Pencairan Dana (Payout) Sub-Account Tenant
                     </div>
-                    <span className="shrink-0 tabular-nums text-[#4F4F4E]">
-                      {new Date(log.createdAt).toLocaleString('id-ID')}
-                    </span>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                            <th className="px-4 py-2.5">Tenant GOR</th>
+                            <th className="px-4 py-2.5">Rekening Tujuan</th>
+                            <th className="px-4 py-2.5">Nominal</th>
+                            <th className="px-4 py-2.5">Ref PG</th>
+                            <th className="px-4 py-2.5">Status</th>
+                            <th className="px-4 py-2.5 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {superOverview.payouts.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="px-4 py-6 text-center text-[#4F4F4E]">
+                                Belum ada pengajuan pencairan dana.
+                              </td>
+                            </tr>
+                          ) : (
+                            superOverview.payouts.map((po) => (
+                              <tr key={po.id}>
+                                <td className="px-4 py-3 font-bold text-[#212120]">
+                                  {po.tenantName}
+                                </td>
+                                <td className="px-4 py-3 text-[#4F4F4E]">
+                                  {po.bankName} {po.accountNumber} a.n. {po.accountHolder}
+                                </td>
+                                <td className="px-4 py-3 font-bold tabular-nums text-[#212120]">
+                                  {formatRp(po.amount)}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-[#4F4F4E]">
+                                  {po.pgPayoutId}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <span
+                                    className={`px-2 py-0.5 font-bold uppercase ${
+                                      po.status === 'completed'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-amber-100 text-amber-800'
+                                    }`}
+                                  >
+                                    {po.status}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleSaPayoutStatus(
+                                        po.id,
+                                        po.status === 'completed' ? 'processing' : 'completed'
+                                      )
+                                    }
+                                    className="border border-[#212120]/25 px-2.5 py-1 font-bold text-[#212120] hover:bg-[#E0FF4F]"
+                                  >
+                                    {po.status === 'completed'
+                                      ? 'Tandai Proses'
+                                      : 'Tandai Selesai'}
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                ))}
-              </div>
+
+                  {/* Platform Payment Transactions */}
+                  <div className="border border-[#212120]/15 bg-white">
+                    <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
+                      Monitoring Transaksi Pembayaran Lintas GOR
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                            <th className="px-4 py-2.5">Tenant GOR</th>
+                            <th className="px-4 py-2.5">Pelanggan</th>
+                            <th className="px-4 py-2.5">Metode</th>
+                            <th className="px-4 py-2.5">Nominal</th>
+                            <th className="px-4 py-2.5">Fee Platform</th>
+                            <th className="px-4 py-2.5">Verifikator</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {superOverview.payments.map((pay) => (
+                            <tr key={pay.id}>
+                              <td className="px-4 py-3 font-bold text-[#212120]">
+                                {pay.tenantName}
+                              </td>
+                              <td className="px-4 py-3 text-[#212120]">{pay.customerName}</td>
+                              <td className="px-4 py-3 uppercase text-[#4F4F4E]">
+                                {pay.method.replace('_', ' ')}
+                              </td>
+                              <td className="px-4 py-3 font-bold tabular-nums text-[#212120]">
+                                {formatRp(pay.amount)}
+                              </td>
+                              <td className="px-4 py-3 tabular-nums text-emerald-700">
+                                {formatRp(pay.convenienceFee)}
+                              </td>
+                              <td className="px-4 py-3 text-[#4F4F4E]">
+                                {pay.verifiedBy || pay.status}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="border border-[#212120]/15 bg-white">
+                  <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
+                    Riwayat Aktivasi Tenant &amp; Log Administrasi Platform
+                  </div>
+                  <div className="divide-y divide-slate-100 text-xs">
+                    {superOverview.activationHistory.map((log) => (
+                      <div
+                        key={log.id}
+                        className="flex flex-wrap items-start justify-between gap-4 px-4 py-3"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="bg-[#212120] px-2 py-0.5 text-[10px] font-bold uppercase text-[#E0FF4F]">
+                              {log.action}
+                            </span>
+                            <span className="font-bold text-[#212120]">{log.tenantName}</span>
+                            <span className="text-[#4F4F4E]">oleh {log.actorName}</span>
+                          </div>
+                          <p className="mt-1 text-[#212120]">{log.detail}</p>
+                        </div>
+                        <span className="shrink-0 tabular-nums text-[#4F4F4E]">
+                          {new Date(log.createdAt).toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

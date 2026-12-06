@@ -71,6 +71,7 @@ export const api = {
       googleClientId: string;
       pgMode: 'mayar_live' | 'xendit_live' | 'mayar_simulation';
       storageMode: 'neon_postgres' | 'memory_fallback';
+      aiMode?: 'gemini_live' | 'local_assistant';
     }>('/api/config/public'),
 
   getMe: () => apiFetch<{ user: Player; token?: string }>('/api/auth/me'),
@@ -115,6 +116,58 @@ export const api = {
     }),
 
   getPlans: () => apiFetch<{ plans: SubscriptionPlan[] }>('/api/public/plans'),
+
+  getPublicLocation: () =>
+    apiFetch<{
+      location: {
+        lat: number | null;
+        lng: number | null;
+        city: string | null;
+        region: string | null;
+        source: 'gps' | 'vercel_geo' | 'cloudflare_geo' | 'unavailable';
+      };
+    }>('/api/public/location'),
+
+  sendPublicAiChat: (payload: {
+    message: string;
+    history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    location?: {
+      lat?: number | null;
+      lng?: number | null;
+      city?: string | null;
+      source?: string | null;
+    } | null;
+    activeTenantSlug?: string | null;
+    date?: string | null;
+  }) =>
+    apiFetch<{
+      reply: string;
+      mode: 'gemini_live' | 'local_assistant';
+      targetDate: string;
+      detectedLocation: {
+        lat: number | null;
+        lng: number | null;
+        city: string | null;
+        region: string | null;
+        source: 'gps' | 'vercel_geo' | 'cloudflare_geo' | 'unavailable';
+      };
+      recommendedTenants: Array<{
+        slug: string;
+        name: string;
+        city: string;
+        address: string;
+        distanceKm: number | null;
+        availableNowCount: number;
+        lowestHourlyRate: number;
+        openHour: number;
+        closeHour: number;
+        floorTypes: string[];
+      }>;
+      offTopic?: boolean;
+    }>('/api/public/ai-chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   getPublicTenants: (params: {
     lat?: number | null;
