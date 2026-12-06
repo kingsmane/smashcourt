@@ -3693,7 +3693,7 @@ export function createApiApp() {
   // 7. SUPER ADMIN PLATFORM (Multi-Tenant Overview & KYC Verification)
   // =========================================================================
 
-  app.get('/api/super-admin/overview', requireTenantRole(['super_admin'], 'super_admin'), (_req: Request, res: Response) => {
+  app.get('/api/super-admin/overview', requireAuth, requireRoles(['super_admin']), (_req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenantMap = new Map(state.tenants.map((t) => [t.id, t]));
 
@@ -3785,7 +3785,7 @@ export function createApiApp() {
   });
 
   // Super Admin: Activate/Suspend Tenant, Change Plan, Extend Subscription
-  app.patch('/api/super-admin/tenants/:tenantId', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+  app.patch('/api/super-admin/tenants/:tenantId', requireAuth, requireRoles(['super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
     if (!tenant) {
@@ -3838,7 +3838,7 @@ export function createApiApp() {
   });
 
   // Super Admin: Platform Financial & Tenant Subscription Reports (Daily / Monthly / Custom Range)
-  app.get('/api/super-admin/reports', requireTenantRole(['super_admin'], 'super_admin'), (req: Request, res: Response) => {
+  app.get('/api/super-admin/reports', requireAuth, requireRoles(['super_admin']), (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const today = getTodayIsoDate();
     const modeRaw = String(req.query.mode || 'monthly').toLowerCase();
@@ -4053,7 +4053,7 @@ export function createApiApp() {
   });
 
   // Super Admin: Create New User at Any RBAC Level
-  app.post('/api/super-admin/users', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+  app.post('/api/super-admin/users', requireAuth, requireRoles(['super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const { name, email, phoneWa, password, role, tenantId } = req.body ?? {};
     const cleanName = String(name || '').trim().slice(0, 80);
@@ -4119,7 +4119,7 @@ export function createApiApp() {
   });
 
   // Super Admin: Delete User
-  app.delete('/api/super-admin/users/:userId', requireTenantRole(['super_admin'], 'super_admin'), async (req: AuthedRequest, res: Response) => {
+  app.delete('/api/super-admin/users/:userId', requireAuth, requireRoles(['super_admin']), async (req: AuthedRequest, res: Response) => {
     const state = dbEngine.getState();
     const idx = state.players.findIndex((u) => u.id === req.params.userId);
     if (idx < 0) {
@@ -4149,7 +4149,7 @@ export function createApiApp() {
   });
 
   // Super Admin: Update User RBAC Role & Tenant Binding
-  app.patch('/api/super-admin/users/:userId/role', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+  app.patch('/api/super-admin/users/:userId/role', requireAuth, requireRoles(['super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const user = state.players.find((u) => u.id === req.params.userId);
     if (!user) {
@@ -4201,7 +4201,7 @@ export function createApiApp() {
   });
 
   // Super Admin: Update Payout Status
-  app.patch('/api/super-admin/payouts/:payoutId/status', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+  app.patch('/api/super-admin/payouts/:payoutId/status', requireAuth, requireRoles(['super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const payout = state.payouts.find((p) => p.id === req.params.payoutId);
     if (!payout) {
@@ -4221,7 +4221,7 @@ export function createApiApp() {
     res.json({ payout });
   });
 
-  app.post('/api/super-admin/tenants/:tenantId/verify-kyc', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+  app.post('/api/super-admin/tenants/:tenantId/verify-kyc', requireAuth, requireRoles(['super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
     const ps = state.paymentSettings.find((p) => p.tenantId === req.params.tenantId);
     if (!ps) {

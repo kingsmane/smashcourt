@@ -19,6 +19,7 @@ import {
   formatHourRange,
   formatRp,
 } from '../lib/api';
+import { DEMO_TENANT_ID, demoApi } from '../lib/demoSandbox';
 import { ConfirmDialog, type ConfirmDialogState } from './ConfirmDialog';
 import { PosReceiptModal, type PosReceiptData } from './PosReceiptModal';
 import type { Booking, BookingType, Court, Player, PriceQuote } from '../types';
@@ -45,10 +46,17 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
   onOpenCourtScreen,
   onOpenOwnerUpgrade,
 }) => {
+  const isDemoMode = !currentUser || currentUser.role === 'player';
+  const activeApi = isDemoMode ? demoApi : api;
   const isTenantLocked =
-    (currentUser?.role === 'owner' || currentUser?.role === 'cashier') &&
-    Boolean(currentUser.tenantId);
-  const effectiveTenantId = isTenantLocked ? currentUser!.tenantId! : selectedTenantId;
+    isDemoMode ||
+    ((currentUser?.role === 'owner' || currentUser?.role === 'cashier') &&
+      Boolean(currentUser.tenantId));
+  const effectiveTenantId = isDemoMode
+    ? DEMO_TENANT_ID
+    : isTenantLocked
+    ? currentUser!.tenantId!
+    : selectedTenantId;
   const [tenantList, setTenantList] = useState<Array<{ id: string; name: string; planName: string }>>([]);
   const [date, setDate] = useState(todayIso());
   const [workspace, setWorkspace] = useState<Awaited<
@@ -148,19 +156,28 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
   const loadWorkspace = async () => {
     setLoading(true);
     try {
-      const [pubRes, wsRes] = await Promise.all([
-        api.getPublicTenants({}),
-        api.getTenantWorkspace(effectiveTenantId, date),
-      ]);
-      const mapped = pubRes.tenants.map((t) => ({
-        id: t.tenant.id,
-        name: t.tenant.name,
-        planName: t.planName,
-      }));
-      setTenantList(
-        isTenantLocked ? mapped.filter((t) => t.id === effectiveTenantId) : mapped
-      );
-      setWorkspace(wsRes);
+      if (isDemoMode) {
+        const [demoTenants, wsRes] = await Promise.all([
+          demoApi.getDemoTenants(),
+          demoApi.getTenantWorkspace(DEMO_TENANT_ID, date),
+        ]);
+        setTenantList(demoTenants);
+        setWorkspace(wsRes);
+      } else {
+        const [pubRes, wsRes] = await Promise.all([
+          api.getPublicTenants({}),
+          api.getTenantWorkspace(effectiveTenantId, date),
+        ]);
+        const mapped = pubRes.tenants.map((t) => ({
+          id: t.tenant.id,
+          name: t.tenant.name,
+          planName: t.planName,
+        }));
+        setTenantList(
+          isTenantLocked ? mapped.filter((t) => t.id === effectiveTenantId) : mapped
+        );
+        setWorkspace(wsRes);
+      }
     } finally {
       setLoading(false);
     }
@@ -175,7 +192,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       setQuickQuote(null);
       return;
     }
-    api
+    activeApi
       .getPriceQuote({
         tenantId: workspace.tenant.id,
         courtId: bookingModal.court.id,
@@ -216,7 +233,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
         setModalBusy(true);
         setModalError(null);
         try {
-          const res = await api.createCashierBooking(workspace.tenant.id, {
+          const res = await activeApi.createCashierBooking(workspace.tenant.id, {
             courtId: bookingModal.court.id,
             date,
             startHour: bookingModal.startHour,
@@ -270,7 +287,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       onConfirm: async () => {
         setPosUpgradePrompt(null);
         try {
-          await api.addOpenBillItem(workspace.tenant.id, activeBooking.id, {
+          await activeApi.addOpenBillItem(workspace.tenant.id, activeBooking.id, {
             itemId,
             qty: 1,
           });
@@ -298,7 +315,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       variant: 'danger',
       onConfirm: async () => {
         try {
-          await api.removeOpenBillItem(
+          await activeApi.removeOpenBillItem(
             workspace.tenant.id,
             activeBooking.id,
             openBillId,
@@ -412,7 +429,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       onConfirm: async () => {
         setPosUpgradePrompt(null);
         try {
-          const res = await api.posStandaloneCheckout(workspace.tenant.id, {
+          const res = await activeApi.posStandaloneCheckout(workspace.tenant.id, {
             items: standaloneCart.map((c) => ({ itemId: c.itemId, qty: c.qty })),
             paymentMethod: snapshotMethod,
             customerName: snapshotBuyer,
@@ -470,7 +487,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       variant: 'primary',
       onConfirm: async () => {
         try {
-          await api.payBooking(workspace.tenant.id, activeBooking.id, {
+          await activeApi.payBooking(workspace.tenant.id, activeBooking.id, {
             amount: payAmount,
             method: payMethod,
             action,
@@ -500,7 +517,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       variant: 'primary',
       onConfirm: async () => {
         try {
-          await api.updateMabarParticipant(workspace.tenant.id, activeBooking.id, {
+          await activeApi.updateMabarParticipant(workspace.tenant.id, activeBooking.id, {
             participantId,
           });
           await loadWorkspace();
@@ -527,7 +544,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       variant: 'primary',
       onConfirm: async () => {
         try {
-          await api.updateMabarParticipant(workspace.tenant.id, activeBooking.id, {
+          await activeApi.updateMabarParticipant(workspace.tenant.id, activeBooking.id, {
             addName: pName,
             addPhone: pPhone,
           });
@@ -556,7 +573,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       onConfirm: async () => {
         setShiftBusy(true);
         try {
-          await api.closeCashierShift(workspace.tenant.id, {
+          await activeApi.closeCashierShift(workspace.tenant.id, {
             date,
             cashierName: shiftForm.cashierName,
             shiftLabel: shiftForm.shiftLabel,
@@ -587,7 +604,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       variant: 'primary',
       onConfirm: async () => {
         try {
-          await api.rescheduleBooking(workspace.tenant.id, activeBooking.id, {
+          await activeApi.rescheduleBooking(workspace.tenant.id, activeBooking.id, {
             date: rescheduleForm.date,
             courtId: rescheduleForm.courtId || activeBooking.courtId,
             startHour: Number(rescheduleForm.startHour),
@@ -614,7 +631,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       variant: 'danger',
       onConfirm: async () => {
         try {
-          await api.cancelBooking(workspace.tenant.id, activeBooking.id, reason);
+          await activeApi.cancelBooking(workspace.tenant.id, activeBooking.id, reason);
           setActiveBookingId(null);
           await loadWorkspace();
           showToast('Pesanan dibatalkan & slot kembali tersedia.');
@@ -670,7 +687,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-center gap-4">
             <span className="bg-[#E0FF4F] px-3 py-1 font-display text-xs font-black uppercase tracking-wider text-[#212120]">
-              APP KASIR
+              {isDemoMode ? 'DEMO KASIR' : 'APP KASIR'}
             </span>
             <div>
               <h1 className="font-display text-lg font-extrabold tracking-tight text-white sm:text-xl">
@@ -722,6 +739,13 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       </div>
 
       <div className="mx-auto max-w-[1440px] px-4 pt-6 sm:px-6">
+      {isDemoMode && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-l-4 border-[#212120] bg-[#E0FF4F]/35 px-4 py-2.5 text-xs font-semibold text-[#212120]">
+          <span>
+            MODE DEMO — Seluruh data di halaman ini adalah data simulasi (bukan data GOR sebenarnya). Perubahan hanya bersifat sementara di browser Anda.
+          </span>
+        </div>
+      )}
       {toast && (
         <div
           role="alert"

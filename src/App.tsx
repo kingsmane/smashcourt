@@ -8,6 +8,7 @@ import { OwnerAdminConsole } from './components/OwnerAdminConsole';
 import { PlayerPortal } from './components/PlayerPortal';
 import { PublicGorLanding } from './components/PublicGorLanding';
 import { api, setAuthToken } from './lib/api';
+import { DEMO_TV_DEFAULT } from './lib/demoSandbox';
 import type { Player } from './types';
 
 export type ActiveSection =
@@ -66,7 +67,7 @@ function parseLocationRoute(): {
       tvTarget: {
         slug: decodeURIComponent(screenMatch[1]),
         courtCode: decodeURIComponent(screenMatch[2]),
-        token: params.get('token') || 'tv-senayan-l1-98f2a',
+        token: params.get('token') || '',
       },
     };
   }
@@ -92,13 +93,9 @@ export default function App() {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [selectedTenantId, setSelectedTenantId] = useState<string>('t-senayan');
 
-  // Screen TV deep link params
+  // Screen TV deep link params (defaults to isolated DEMO TV when not deep-linked)
   const [tvTarget, setTvTarget] = useState(
-    initialRoute.tvTarget ?? {
-      slug: 'gor-smash-senayan',
-      courtCode: 'L1',
-      token: 'tv-senayan-l1-98f2a',
-    }
+    initialRoute.tvTarget ?? DEMO_TV_DEFAULT
   );
 
   // Google OAuth User State (Bearer token held strictly in JS memory)
@@ -202,11 +199,17 @@ export default function App() {
       setActiveGorSlug(null);
       pushPath('/untuk-gor');
     } else if (next === 'screen') {
-      pushPath(
-        `/screen/${encodeURIComponent(tvTarget.slug)}/${encodeURIComponent(
-          tvTarget.courtCode
-        )}?token=${encodeURIComponent(tvTarget.token)}`
-      );
+      const isDemoUser = !currentUser || currentUser.role === 'player';
+      if (isDemoUser) {
+        setTvTarget(DEMO_TV_DEFAULT);
+        pushPath('/screen');
+      } else {
+        pushPath(
+          `/screen/${encodeURIComponent(tvTarget.slug)}/${encodeURIComponent(
+            tvTarget.courtCode
+          )}?token=${encodeURIComponent(tvTarget.token)}`
+        );
+      }
     } else {
       pushPath(`/${next}`);
     }

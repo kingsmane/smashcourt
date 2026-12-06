@@ -8,6 +8,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { api, floorTypeLabel, formatHourRange } from '../lib/api';
+import { DEMO_TV_DEFAULT, demoApi, isDemoTvTarget } from '../lib/demoSandbox';
 import type { Player } from '../types';
 
 interface CourtTvScreenProps {
@@ -57,13 +58,18 @@ function playGentleChime(type: 'warning' | 'over') {
 
 export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
   currentUser,
-  initialSlug = 'gor-smash-senayan',
-  initialCourtCode = 'L1',
-  initialToken = 'tv-senayan-l1-98f2a',
+  initialSlug = DEMO_TV_DEFAULT.slug,
+  initialCourtCode = DEMO_TV_DEFAULT.courtCode,
+  initialToken = DEMO_TV_DEFAULT.token,
 }) => {
   const [slug, setSlug] = useState(initialSlug);
   const [courtCode, setCourtCode] = useState(initialCourtCode);
   const [token, setToken] = useState(initialToken);
+  const isStaffOrOwner =
+    currentUser?.role === 'owner' ||
+    currentUser?.role === 'cashier' ||
+    currentUser?.role === 'super_admin';
+  const isDemoMode = !isStaffOrOwner && (isDemoTvTarget(slug, token) || !token);
   const [availableScreens, setAvailableScreens] = useState<
     Array<{
       label: string;
@@ -87,9 +93,25 @@ export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
   const secondsSinceLastAdRef = useRef(0);
   const adElapsedRef = useRef(0);
 
-  // Discover available courts & device tokens (scoped to Owner/Cashier's own GOR when logged in)
+  // Discover available courts & device tokens (isolated DEMO data for guests/players; scoped to own GOR for Owner/Cashier)
   useEffect(() => {
     const loadChoices = async () => {
+      if (!isStaffOrOwner) {
+        if (isDemoMode) {
+          const demoScreens = await demoApi.getDemoScreens();
+          setAvailableScreens(demoScreens);
+          if (demoScreens.length > 0 && !demoScreens.some((i) => i.courtCode === courtCode)) {
+            setSlug(demoScreens[0].slug);
+            setCourtCode(demoScreens[0].courtCode);
+            setToken(demoScreens[0].token);
+          }
+        } else {
+          // Direct deep-link TV mode: never enumerate other real GORs/tokens
+          setAvailableScreens([]);
+        }
+        return;
+      }
+
       const isTenantScoped =
         (currentUser?.role === 'owner' || currentUser?.role === 'cashier') &&
         Boolean(currentUser.tenantId);
@@ -136,7 +158,7 @@ export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
       }
     };
     loadChoices().catch(() => {});
-  }, [currentUser?.id, currentUser?.role, currentUser?.tenantId]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.tenantId, isDemoMode, isStaffOrOwner]);
 
   useEffect(() => {
     setSlug(initialSlug);
@@ -149,7 +171,9 @@ export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
     let active = true;
     const fetchScreen = async () => {
       try {
-        const res = await api.getCourtScreenData(slug, courtCode, token);
+        const res = isDemoMode
+          ? await demoApi.getCourtScreenData(slug, courtCode, token)
+          : await api.getCourtScreenData(slug, courtCode, token);
         if (!active) return;
         setScreenData(res);
         setSoundOn(res.screen.soundEnabled);
@@ -175,7 +199,7 @@ export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
       active = false;
       clearInterval(poll);
     };
-  }, [slug, courtCode, token]);
+  }, [slug, courtCode, token, isDemoMode]);
 
   // Client-side local 1-second timer + automatic Ad Break rotation
   useEffect(() => {

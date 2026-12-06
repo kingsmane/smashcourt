@@ -22,6 +22,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api, floorTypeLabel, formatHourRange, formatRp } from '../lib/api';
+import { DEMO_TENANT_ID, demoApi } from '../lib/demoSandbox';
 import { ConfirmDialog, type ConfirmDialogState } from './ConfirmDialog';
 import type { Player, SubscriptionPlan } from '../types';
 
@@ -232,21 +233,56 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     flash(msg, 'error');
   };
 
-  const isSuperAdminOrDemo = !currentUser || currentUser.role === 'super_admin';
-  const isTenantLocked = currentUser?.role === 'owner' && Boolean(currentUser.tenantId);
-  const effectiveTenantId = isTenantLocked ? currentUser!.tenantId! : selectedTenantId;
+  const isDemoMode = !currentUser || currentUser.role === 'player';
+  const isSuperAdmin = currentUser?.role === 'super_admin';
+  const activeApi = isDemoMode ? demoApi : api;
+  const isTenantLocked =
+    isDemoMode || (currentUser?.role === 'owner' && Boolean(currentUser.tenantId));
+  const effectiveTenantId = isDemoMode
+    ? DEMO_TENANT_ID
+    : isTenantLocked
+    ? currentUser!.tenantId!
+    : selectedTenantId;
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadAll = async () => {
     setLoadError(null);
     const today = new Date().toISOString().slice(0, 10);
     try {
+      if (isDemoMode) {
+        const [demoTenants, wsRes, plansRes, repRes] = await Promise.all([
+          demoApi.getDemoTenants(),
+          demoApi.getTenantWorkspace(DEMO_TENANT_ID, today),
+          demoApi.getPlans(),
+          demoApi.getTenantReports(DEMO_TENANT_ID),
+        ]);
+        setTenants(demoTenants);
+        setWorkspace(wsRes);
+        setPlans(plansRes.plans);
+        setReportData(repRes);
+        setSuperOverview(null);
+        if (wsRes.paymentSettings.bankAccounts[0]) {
+          setBankForm(wsRes.paymentSettings.bankAccounts[0]);
+        }
+        setProfileForm({
+          name: wsRes.tenant.name,
+          city: wsRes.tenant.city,
+          address: wsRes.tenant.address,
+          whatsappNumber: wsRes.tenant.whatsappNumber,
+          openHour: wsRes.tenant.openHour,
+          closeHour: wsRes.tenant.closeHour,
+          latitude: wsRes.tenant.latitude,
+          longitude: wsRes.tenant.longitude,
+        });
+        return;
+      }
+
       const [pubRes, wsRes, plansRes, repRes, saRes] = await Promise.all([
         api.getPublicTenants({}),
         api.getTenantWorkspace(effectiveTenantId, today),
         api.getPlans(),
         api.getTenantReports(effectiveTenantId).catch(() => null),
-        isSuperAdminOrDemo ? api.getSuperAdminOverview().catch(() => null) : Promise.resolve(null),
+        isSuperAdmin ? api.getSuperAdminOverview().catch(() => null) : Promise.resolve(null),
       ]);
       const allTenants = pubRes.tenants.map((t) => ({
         id: t.tenant.id,
@@ -281,13 +317,13 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
   };
 
   useEffect(() => {
-    if (!isSuperAdminOrDemo && tab === 'super_admin') {
+    if (!isSuperAdmin && tab === 'super_admin') {
       setTab('courts');
     }
-  }, [isSuperAdminOrDemo, tab]);
+  }, [isSuperAdmin, tab]);
 
   const loadSaReport = async () => {
-    if (!isSuperAdminOrDemo) return;
+    if (!isSuperAdmin) return;
     setSaReportLoading(true);
     try {
       const res = await api.getSuperAdminReports({
@@ -306,10 +342,10 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
   };
 
   useEffect(() => {
-    if (tab === 'super_admin' && isSuperAdminOrDemo) {
+    if (tab === 'super_admin' && isSuperAdmin) {
       loadSaReport();
     }
-  }, [tab, saSubTab, saReportMode, saReportDate, saReportMonth, saReportStart, saReportEnd, isSuperAdminOrDemo]);
+  }, [tab, saSubTab, saReportMode, saReportDate, saReportMonth, saReportStart, saReportEnd, isSuperAdmin]);
 
   const handleSaExtendTenant = (tenantId: string, tenantName: string, days = 30) => {
     askConfirm({
@@ -416,7 +452,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       variant: status === 'maintenance' ? 'danger' : 'primary',
       onConfirm: async () => {
         try {
-          await api.updateCourt(workspace.tenant.id, courtId, { status });
+          await activeApi.updateCourt(workspace.tenant.id, courtId, { status });
           await loadAll();
           flash(
             status === 'active'
@@ -443,7 +479,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('add_court');
         try {
-          await api.addCourt(workspace.tenant.id, {
+          await activeApi.addCourt(workspace.tenant.id, {
             name: courtLabel,
             floorType: newCourtFloor,
           });
@@ -472,7 +508,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       variant: 'primary',
       onConfirm: async () => {
         try {
-          await api.upgradePlan(workspace.tenant.id, planId);
+          await activeApi.upgradePlan(workspace.tenant.id, planId);
           setLimitAlert(null);
           await loadAll();
           flash(`Paket langganan berhasil diperbarui ke ${planId.toUpperCase()} secara mandiri.`);
@@ -494,7 +530,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('save_bank');
         try {
-          await api.updatePaymentSettings(workspace.tenant.id, bankForm);
+          await activeApi.updatePaymentSettings(workspace.tenant.id, bankForm);
           await loadAll();
           flash('Rekening bank & QRIS Statis GOR berhasil disimpan.');
         } catch (err) {
@@ -516,7 +552,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('submit_kyc');
         try {
-          await api.updatePaymentSettings(workspace.tenant.id, { submitKyc: true });
+          await activeApi.updatePaymentSettings(workspace.tenant.id, { submitKyc: true });
           await loadAll();
           flash('Dokumen KYC Sub-Account QRIS Dinamis diajukan ke Super Admin Platform.');
         } catch (err) {
@@ -539,7 +575,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('payout');
         try {
-          await api.requestPayout(workspace.tenant.id, payoutAmount);
+          await activeApi.requestPayout(workspace.tenant.id, payoutAmount);
           await loadAll();
           flash(`Pencairan saldo ${formatRp(payoutAmount)} diproses ke rekening GOR.`);
         } catch (err) {
@@ -563,7 +599,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('create_ad');
         try {
-          await api.createAd(workspace.tenant.id, adForm);
+          await activeApi.createAd(workspace.tenant.id, adForm);
           setAdForm({
             partnerName: '',
             headline: '',
@@ -597,7 +633,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('create_voucher');
         try {
-          await api.createVoucher(workspace.tenant.id, voucherForm);
+          await activeApi.createVoucher(workspace.tenant.id, voucherForm);
           setVoucherForm({ ...voucherForm, code: '', title: '' });
           await loadAll();
           flash('Voucher diskon baru aktif untuk akun pemain.');
@@ -777,7 +813,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('save_profile');
         try {
-          await api.updateTenantProfile(workspace.tenant.id, {
+          await activeApi.updateTenantProfile(workspace.tenant.id, {
             ...profileForm,
             openHour: Number(profileForm.openHour),
             closeHour: Number(profileForm.closeHour),
@@ -826,7 +862,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('add_pricing');
         try {
-          await api.addPricingRule(workspace.tenant.id, {
+          await activeApi.addPricingRule(workspace.tenant.id, {
             ...pricingForm,
             startHour: Number(pricingForm.startHour),
             endHour: Number(pricingForm.endHour),
@@ -852,7 +888,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       variant: 'danger',
       onConfirm: async () => {
         try {
-          await api.deletePricingRule(workspace.tenant.id, ruleId);
+          await activeApi.deletePricingRule(workspace.tenant.id, ruleId);
           await loadAll();
           flash('Aturan tarif dihapus.');
         } catch (err) {
@@ -876,7 +912,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         onConfirm: async () => {
           setSavingAction('save_pos');
           try {
-            await api.updatePosItem(workspace.tenant.id, editingPosId, {
+            await activeApi.updatePosItem(workspace.tenant.id, editingPosId, {
               name: posForm.name,
               category: posForm.category,
               unit: posForm.unit,
@@ -914,7 +950,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       onConfirm: async () => {
         setSavingAction('save_pos');
         try {
-          await api.addPosItem(workspace.tenant.id, {
+          await activeApi.addPosItem(workspace.tenant.id, {
             ...posForm,
             buyPrice: Number(posForm.buyPrice) || 0,
             price: Number(posForm.price),
@@ -941,7 +977,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       variant: 'primary',
       onConfirm: async () => {
         try {
-          await api.updatePosItem(workspace.tenant.id, itemId, { addStock });
+          await activeApi.updatePosItem(workspace.tenant.id, itemId, { addStock });
           await loadAll();
           flash(`Stok kantin ditambah +${addStock} & tercatat di kartu stok.`);
         } catch (err) {
@@ -960,7 +996,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       variant: 'danger',
       onConfirm: async () => {
         try {
-          await api.deletePosItem(workspace.tenant.id, itemId);
+          await activeApi.deletePosItem(workspace.tenant.id, itemId);
           await loadAll();
           flash('Produk kantin berhasil dihapus.');
         } catch (err) {
@@ -997,7 +1033,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
           setStaffSaving(true);
           setStaffAlert(null);
           try {
-            await api.updateStaffMember(workspace.tenant.id, editingStaffId, {
+            await activeApi.updateStaffMember(workspace.tenant.id, editingStaffId, {
               name: staffForm.name,
               email: staffForm.email,
               role: staffForm.role,
@@ -1042,7 +1078,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         setStaffSaving(true);
         setStaffAlert(null);
         try {
-          await api.addStaffMember(workspace.tenant.id, {
+          await activeApi.addStaffMember(workspace.tenant.id, {
             name: staffForm.name,
             email: staffForm.email,
             role: staffForm.role,
@@ -1081,7 +1117,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       variant: 'danger',
       onConfirm: async () => {
         try {
-          await api.removeStaffMember(workspace.tenant.id, staffId);
+          await activeApi.removeStaffMember(workspace.tenant.id, staffId);
           await loadAll();
           flash('Akun staf dinonaktifkan.');
         } catch (err) {
@@ -1183,7 +1219,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       if (!dataUrl) return;
       try {
-        await api.updatePaymentSettings(workspace.tenant.id, {
+        await activeApi.updatePaymentSettings(workspace.tenant.id, {
           staticQrisEnabled: true,
           staticQrisUrl: dataUrl,
         });
@@ -1236,7 +1272,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     { id: 'ads', label: 'Iklan Mitra & TV', icon: MonitorPlay },
     { id: 'crm_vouchers', label: 'Voucher, CRM & Log', icon: Tag },
     { id: 'profile', label: 'Profil & Langganan', icon: KeyRound },
-    ...(isSuperAdminOrDemo && superOverview
+    ...(isSuperAdmin && superOverview
       ? [
           {
             id: 'super_admin' as ConsoleTab,
@@ -1260,13 +1296,13 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         <aside className="w-full shrink-0 border-b border-[#212120] bg-[#212120] text-white lg:min-h-[calc(100vh-80px)] lg:w-72 lg:border-r lg:border-b-0">
           <div className="border-b border-white/15 p-5">
             <span className="bg-[#E0FF4F] px-2.5 py-1 font-display text-xs font-black uppercase tracking-widest text-[#212120]">
-              DASBOR PEMILIK
+              {isDemoMode ? 'DEMO DASBOR' : 'DASBOR PEMILIK'}
             </span>
             <label className="mt-4 block text-xs font-medium text-[#C5C5C4]">
               GOR Aktif
             </label>
             <select
-              value={selectedTenantId}
+              value={effectiveTenantId}
               disabled={isTenantLocked}
               onChange={(e) => onSelectTenantId(e.target.value)}
               aria-label="Pilih Tenant GOR"
@@ -1364,6 +1400,14 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               </span>
             </div>
           </div>
+
+          {isDemoMode && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-l-4 border-[#212120] bg-[#E0FF4F]/35 px-4 py-2.5 text-xs font-semibold text-[#212120]">
+              <span>
+                MODE DEMO — Seluruh data di halaman ini adalah data simulasi (bukan data GOR sebenarnya). Perubahan hanya tersimpan sementara di browser Anda.
+              </span>
+            </div>
+          )}
 
           {message && (
             <div
@@ -3076,7 +3120,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.updateScreen(workspace.tenant.id, scr.id, {
+                          await activeApi.updateScreen(workspace.tenant.id, scr.id, {
                             revokeToken: true,
                           });
                           await loadAll();
