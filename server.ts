@@ -27,7 +27,11 @@ import type {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 3000;
 const SESSION_SECRET =
-  process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+  process.env.SESSION_SECRET ||
+  crypto
+    .createHash('sha256')
+    .update(`smashcourt:${process.env.GOOGLE_CLIENT_ID || 'local-dev-secret'}`)
+    .digest('hex');
 
 interface SessionPayload {
   userId: string;
@@ -77,22 +81,65 @@ function verifyToken(token: string): SessionPayload | null {
   }
 }
 
-function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
+function getCookieValue(req: Request, name: string): string | null {
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+function extractRequestToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
-    const payload = verifyToken(header.slice(7).trim());
+    return header.slice(7).trim();
+  }
+  return getCookieValue(req, 'sc_session');
+}
+
+function isHttpsRequest(req: Request): boolean {
+  return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+}
+
+function setSessionCookie(req: Request, res: Response, token: string) {
+  const secure = isHttpsRequest(req) ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `sc_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400${secure}`
+  );
+}
+
+function clearSessionCookie(req: Request, res: Response) {
+  const secure = isHttpsRequest(req) ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `sc_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
+  );
+}
+
+function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
+  const rawToken = extractRequestToken(req);
+  if (rawToken) {
+    const payload = verifyToken(rawToken);
     if (payload) req.session = payload;
   }
   next();
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
+  const rawToken = extractRequestToken(req);
+  if (!rawToken) {
     res.status(401).json({ error: 'Silakan masuk dengan akun Google terlebih dahulu.' });
     return;
   }
-  const payload = verifyToken(header.slice(7).trim());
+  const payload = verifyToken(rawToken);
   if (!payload) {
     res.status(401).json({ error: 'Sesi telah berakhir. Silakan masuk kembali.' });
     return;
@@ -199,6 +246,26 @@ function isSafeImageUrl(url: string): boolean {
   }
 }
 
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, storedHash: string): boolean {
+  const [salt, keyHex] = storedHash.split(':');
+  if (!salt || !keyHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+function sanitizeUser(u: Player): Player {
+  const { passwordHash: _omit, ...safe } = u;
+  return safe;
+}
+
 function normalizePhone(phone: string): string {
   return phone.replace(/[^\d+]/g, '').slice(0, 18);
 }
@@ -285,14 +352,58 @@ async function startServer() {
     });
   });
 
-  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res: Response) => {
     const state = dbEngine.getState();
-    const user = state.players.find((p) => p.id === req.session!.userId);
+    const sess = req.session!;
+    const cleanEmail = sess.email.toLowerCase();
+
+    let user =
+      state.players.find((p) => p.id === sess.userId) ||
+      state.players.find((p) => p.email.toLowerCase() === cleanEmail);
+
+    // Re-resolve authoritative RBAC role so changes in SUPER_ADMIN_EMAILS or staff take effect immediately
+    const activeStaffRecord = state.staff.find(
+      (s) => s.active && s.email.toLowerCase() === cleanEmail
+    );
+    const resolvedRole: UserRole = SUPER_ADMIN_EMAILS.has(cleanEmail)
+      ? 'super_admin'
+      : activeStaffRecord
+      ? activeStaffRecord.role
+      : user?.role ?? sess.role;
+    const resolvedTenantId: string | null =
+      resolvedRole === 'super_admin' || resolvedRole === 'player'
+        ? null
+        : activeStaffRecord?.tenantId ?? user?.tenantId ?? sess.tenantId ?? null;
+
+    // Auto-rehydrate user if signed session cookie is valid (e.g. after memory_fallback restart)
     if (!user) {
-      res.status(404).json({ error: 'Akun tidak ditemukan.' });
-      return;
+      user = {
+        id: sess.userId,
+        googleId: `restored-${sess.userId}`,
+        email: cleanEmail,
+        name: cleanEmail.split('@')[0],
+        phoneWa: '',
+        avatarUrl: '',
+        role: resolvedRole,
+        tenantId: resolvedTenantId,
+        createdAt: new Date().toISOString(),
+      };
+      state.players.push(user);
+      await dbEngine.commit();
+    } else if (user.role !== resolvedRole || user.tenantId !== resolvedTenantId) {
+      user.role = resolvedRole;
+      user.tenantId = resolvedTenantId;
+      await dbEngine.commit();
     }
-    res.json({ user });
+
+    const freshToken = signToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId,
+    });
+    setSessionCookie(req, res, freshToken);
+    res.json({ user: sanitizeUser(user), token: freshToken });
   });
 
   app.post('/api/auth/google', async (req: Request, res: Response) => {
@@ -420,7 +531,163 @@ async function startServer() {
       role: user.role,
       tenantId: user.tenantId,
     });
-    res.json({ token, user });
+    setSessionCookie(req, res, token);
+    res.json({ token, user: sanitizeUser(user) });
+  });
+
+  // Manual Register with Email & Password (supports all RBAC roles automatically)
+  app.post('/api/auth/register', async (req: Request, res: Response) => {
+    const { name, email, password, phoneWa } = req.body ?? {};
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const cleanName = typeof name === 'string' ? name.trim().slice(0, 80) : '';
+    const rawPassword = typeof password === 'string' ? password : '';
+    const cleanPhone = typeof phoneWa === 'string' ? normalizePhone(phoneWa) : '';
+
+    if (cleanName.length < 2) {
+      res.status(400).json({ error: 'Nama lengkap minimal 2 karakter.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'Alamat email tidak valid.' });
+      return;
+    }
+    if (rawPassword.length < 6) {
+      res.status(400).json({ error: 'Password minimal 6 karakter.' });
+      return;
+    }
+
+    const state = dbEngine.getState();
+    let user = state.players.find((p) => p.email.toLowerCase() === cleanEmail);
+
+    // Security Audit Fix: prevent public password registration from hijacking an existing Google/password account or Super Admin
+    if (SUPER_ADMIN_EMAILS.has(cleanEmail)) {
+      res.status(403).json({
+        error: 'Email administrator hanya dapat masuk melalui Google Sign-In terverifikasi.',
+      });
+      return;
+    }
+    if (user && !user.googleId.startsWith('pending-')) {
+      res.status(409).json({
+        error: 'Email ini sudah terdaftar. Silakan masuk menggunakan Google atau password Anda.',
+      });
+      return;
+    }
+
+    const activeStaffRecord = state.staff.find(
+      (s) => s.active && s.email.toLowerCase() === cleanEmail
+    );
+    const resolvedRole: UserRole = activeStaffRecord
+      ? activeStaffRecord.role
+      : user?.role && user.role !== 'player'
+      ? user.role
+      : 'player';
+    const resolvedTenantId: string | null =
+      resolvedRole === 'player'
+        ? null
+        : activeStaffRecord?.tenantId ?? user?.tenantId ?? null;
+
+    const passwordHash = hashPassword(rawPassword);
+
+    if (user) {
+      user.name = cleanName || user.name;
+      user.passwordHash = passwordHash;
+      user.role = resolvedRole;
+      user.tenantId = resolvedTenantId;
+      if (cleanPhone) user.phoneWa = cleanPhone;
+    } else {
+      user = {
+        id: generateId('p'),
+        googleId: `local-${crypto.randomUUID().slice(0, 12)}`,
+        email: cleanEmail,
+        name: cleanName,
+        phoneWa: cleanPhone,
+        avatarUrl: '',
+        role: resolvedRole,
+        tenantId: resolvedTenantId,
+        passwordHash,
+        createdAt: new Date().toISOString(),
+      };
+      state.players.push(user);
+    }
+
+    // Auto-link historical walk-in bookings matching registered WhatsApp
+    if (user.phoneWa) {
+      const normalized = normalizePhone(user.phoneWa);
+      for (const b of state.bookings) {
+        if (!b.playerId && normalizePhone(b.customerPhone) === normalized) {
+          b.playerId = user.id;
+        }
+      }
+    }
+
+    await dbEngine.commit();
+    const token = signToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId,
+    });
+    setSessionCookie(req, res, token);
+    res.status(201).json({ token, user: sanitizeUser(user) });
+  });
+
+  // Manual Login with Email & Password
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    const { email, password } = req.body ?? {};
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const rawPassword = typeof password === 'string' ? password : '';
+
+    if (!cleanEmail || !rawPassword) {
+      res.status(400).json({ error: 'Email dan password wajib diisi.' });
+      return;
+    }
+
+    const state = dbEngine.getState();
+    const user = state.players.find((p) => p.email.toLowerCase() === cleanEmail);
+    if (!user) {
+      res.status(401).json({ error: 'Email atau password salah.' });
+      return;
+    }
+    if (!user.passwordHash) {
+      res.status(401).json({
+        error:
+          'Akun ini belum memiliki password (terdaftar lewat Google/Staff). Masuk dengan Google atau klik tab Daftar untuk membuat password.',
+      });
+      return;
+    }
+    if (!verifyPassword(rawPassword, user.passwordHash)) {
+      res.status(401).json({ error: 'Email atau password salah.' });
+      return;
+    }
+
+    // Refresh authoritative RBAC role
+    const activeStaffRecord = state.staff.find(
+      (s) => s.active && s.email.toLowerCase() === cleanEmail
+    );
+    user.role = SUPER_ADMIN_EMAILS.has(cleanEmail)
+      ? 'super_admin'
+      : activeStaffRecord
+      ? activeStaffRecord.role
+      : user.role;
+    user.tenantId =
+      user.role === 'super_admin' || user.role === 'player'
+        ? null
+        : activeStaffRecord?.tenantId ?? user.tenantId;
+
+    await dbEngine.commit();
+    const token = signToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId,
+    });
+    setSessionCookie(req, res, token);
+    res.json({ token, user: sanitizeUser(user) });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
   });
 
   app.patch('/api/auth/profile', requireAuth, async (req: AuthedRequest, res: Response) => {
@@ -1278,6 +1545,26 @@ async function startServer() {
     );
 
     const shifts = (state.shifts || []).filter((s) => s.tenantId === tenant.id);
+    const courtMap = new Map(courts.map((c) => [c.id, c.name]));
+    const courtUsageHistory = [...allTenantBookings]
+      .sort((a, b) => `${b.date} ${b.startHour}`.localeCompare(`${a.date} ${a.startHour}`))
+      .slice(0, 40)
+      .map((b) => ({
+        id: b.id,
+        courtId: b.courtId,
+        courtName: courtMap.get(b.courtId) || b.courtId,
+        date: b.date,
+        startHour: b.startHour,
+        endHour: b.endHour,
+        customerName: b.customerName,
+        customerPhone: b.customerPhone,
+        bookingType: b.bookingType,
+        baseAmount: b.baseAmount,
+        posAmount: b.posAmount,
+        totalAmount: b.totalAmount,
+        paidAmount: b.paidAmount,
+        status: b.status,
+      }));
 
     res.json({
       tenant,
@@ -1285,8 +1572,13 @@ async function startServer() {
       date,
       courts,
       bookings,
+      courtUsageHistory,
       pendingConfirmations,
       posItems,
+      stockMovements: (state.stockMovements || [])
+        .filter((sm) => sm.tenantId === tenant.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 60),
       pricingRules,
       vouchers,
       ads,
@@ -1605,6 +1897,29 @@ async function startServer() {
         res.status(404).json({ error: 'Produk kantin tidak ditemukan.' });
         return;
       }
+      if (item.stock < quantity) {
+        res.status(400).json({
+          error: `Stok ${item.name} tidak mencukupi (tersisa ${item.stock} ${item.unit}).`,
+        });
+        return;
+      }
+
+      // Deduct stock & log StockMovement OUT (Barang Keluar)
+      item.stock = Math.max(0, item.stock - quantity);
+      state.stockMovements = state.stockMovements || [];
+      state.stockMovements.unshift({
+        id: generateId('sm'),
+        tenantId: tenant.id,
+        itemId: item.id,
+        itemName: item.name,
+        type: 'out',
+        qty: quantity,
+        buyPrice: item.buyPrice ?? 0,
+        sellPrice: item.price,
+        note: `Terjual via Open Bill - ${booking.customerName}`,
+        actorName: 'Kasir GOR',
+        createdAt: new Date().toISOString(),
+      });
 
       const existing = booking.openBillItems.find((ob) => ob.itemId === item.id);
       if (existing) {
@@ -2123,28 +2438,49 @@ async function startServer() {
       res.status(404).json({ error: 'GOR tidak ditemukan.' });
       return;
     }
-    const { name, category, unit, price, stock } = req.body ?? {};
+    const { name, category, unit, buyPrice, price, stock } = req.body ?? {};
     const cleanName = String(name || '').trim().slice(0, 60);
     const numPrice = Number(price);
+    const numBuyPrice = Math.max(0, Math.round(Number(buyPrice) || 0));
     if (cleanName.length < 2 || !Number.isFinite(numPrice) || numPrice < 1000) {
-      res.status(400).json({ error: 'Nama produk & harga valid wajib diisi.' });
+      res.status(400).json({ error: 'Nama produk & harga jual valid wajib diisi.' });
       return;
     }
     const validCat =
-      category === 'minuman' || category === 'sewa' || category === 'servis'
-        ? category
-        : 'shuttlecock';
+      String(category || 'shuttlecock')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '_')
+        .slice(0, 32) || 'shuttlecock';
+    const initStock = Math.max(0, Math.round(Number(stock) || 0));
     const item = {
       id: generateId('pos'),
       tenantId: tenant.id,
       name: cleanName,
-      category: validCat as 'shuttlecock' | 'minuman' | 'sewa' | 'servis',
+      category: validCat,
       unit: String(unit || 'pcs').trim().slice(0, 16),
+      buyPrice: numBuyPrice,
       price: Math.round(numPrice),
-      stock: Math.max(0, Math.round(Number(stock) || 0)),
+      stock: initStock,
     };
     state.posItems.push(item);
-    addAudit(tenant.id, 'Owner GOR', 'owner', 'ADD_POS_ITEM', `Tambah produk kantin ${item.name} (Rp${item.price.toLocaleString('id-ID')})`);
+    if (initStock > 0) {
+      state.stockMovements = state.stockMovements || [];
+      state.stockMovements.unshift({
+        id: generateId('sm'),
+        tenantId: tenant.id,
+        itemId: item.id,
+        itemName: item.name,
+        type: 'in',
+        qty: initStock,
+        buyPrice: numBuyPrice,
+        sellPrice: item.price,
+        note: 'Stok awal produk baru',
+        actorName: 'Owner GOR',
+        createdAt: new Date().toISOString(),
+      });
+    }
+    addAudit(tenant.id, 'Owner GOR', 'owner', 'ADD_POS_ITEM', `Tambah produk kantin ${item.name} (Beli Rp${numBuyPrice.toLocaleString('id-ID')} / Jual Rp${item.price.toLocaleString('id-ID')})`);
     await dbEngine.commit();
     res.status(201).json({ item });
   });
@@ -2158,12 +2494,50 @@ async function startServer() {
       res.status(404).json({ error: 'Produk kantin tidak ditemukan.' });
       return;
     }
-    const { price, addStock, stock } = req.body ?? {};
+    const { name, category, unit, buyPrice, price, addStock, stock, note } = req.body ?? {};
+    if (typeof name === 'string' && name.trim().length >= 2) item.name = name.trim().slice(0, 60);
+    if (typeof category === 'string' && category.trim().length >= 2) {
+      item.category = category.trim().toLowerCase().replace(/\s+/g, '_').slice(0, 32);
+    }
+    if (typeof unit === 'string' && unit.trim()) item.unit = unit.trim().slice(0, 16);
+    if (typeof buyPrice === 'number' && buyPrice >= 0) item.buyPrice = Math.round(buyPrice);
     if (typeof price === 'number' && price >= 1000) item.price = Math.round(price);
-    if (typeof addStock === 'number') item.stock = Math.max(0, item.stock + Math.round(addStock));
+    if (typeof addStock === 'number' && addStock !== 0) {
+      const delta = Math.round(addStock);
+      item.stock = Math.max(0, item.stock + delta);
+      state.stockMovements = state.stockMovements || [];
+      state.stockMovements.unshift({
+        id: generateId('sm'),
+        tenantId: item.tenantId,
+        itemId: item.id,
+        itemName: item.name,
+        type: delta > 0 ? 'in' : 'out',
+        qty: Math.abs(delta),
+        buyPrice: item.buyPrice ?? 0,
+        sellPrice: item.price,
+        note: String(note || (delta > 0 ? 'Restock barang masuk' : 'Penyesuaian stok keluar')).slice(0, 120),
+        actorName: 'Owner GOR',
+        createdAt: new Date().toISOString(),
+      });
+    }
     if (typeof stock === 'number' && stock >= 0) item.stock = Math.round(stock);
     await dbEngine.commit();
     res.json({ item });
+  });
+
+  app.delete('/api/tenants/:tenantId/pos-items/:itemId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const idx = state.posItems.findIndex(
+      (i) => i.id === req.params.itemId && i.tenantId === req.params.tenantId
+    );
+    if (idx < 0) {
+      res.status(404).json({ error: 'Produk kantin tidak ditemukan.' });
+      return;
+    }
+    const [removed] = state.posItems.splice(idx, 1);
+    addAudit(req.params.tenantId, 'Owner GOR', 'owner', 'DELETE_POS_ITEM', `Hapus produk kantin ${removed.name}`);
+    await dbEngine.commit();
+    res.json({ ok: true });
   });
 
   // Staff / Cashier Management with SaaS Hard Limit (PRD §2 & §6)
@@ -2203,6 +2577,46 @@ async function startServer() {
     addAudit(tenant.id, 'Owner GOR', 'owner', 'ADD_STAFF', `Tambah akun ${member.role} ${member.name} (${member.email})`);
     await dbEngine.commit();
     res.status(201).json({ staff: member });
+  });
+
+  app.patch('/api/tenants/:tenantId/staff/:staffId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const member = state.staff.find(
+      (s) => s.id === req.params.staffId && s.tenantId === req.params.tenantId
+    );
+    if (!member) {
+      res.status(404).json({ error: 'Akun staf tidak ditemukan.' });
+      return;
+    }
+    const { name, email, role, shift } = req.body ?? {};
+    if (typeof name === 'string' && name.trim().length >= 2) {
+      member.name = name.trim().slice(0, 60);
+    }
+    if (typeof email === 'string' && email.trim().includes('@')) {
+      member.email = email.trim().toLowerCase();
+    }
+    if (role === 'owner' || role === 'cashier') {
+      member.role = role;
+      const linkedPlayer = state.players.find(
+        (p) => p.email.toLowerCase() === member.email.toLowerCase()
+      );
+      if (linkedPlayer) {
+        linkedPlayer.role = role;
+        linkedPlayer.tenantId = member.tenantId;
+      }
+    }
+    if (typeof shift === 'string' && shift.trim()) {
+      member.shift = shift.trim().slice(0, 50);
+    }
+    addAudit(
+      member.tenantId,
+      'Owner GOR',
+      'owner',
+      'UPDATE_STAFF',
+      `Perbarui data staf ${member.name} (${member.role.toUpperCase()} · ${member.email} · ${member.shift})`
+    );
+    await dbEngine.commit();
+    res.json({ staff: member });
   });
 
   app.delete('/api/tenants/:tenantId/staff/:staffId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
@@ -2453,6 +2867,31 @@ async function startServer() {
       pgBalance: 0,
     });
 
+    // Seed 4 starter POS canteen items with buyPrice (HPP) & sellPrice
+    const starterPos = [
+      { id: generateId('pos'), tenantId, name: 'Shuttlecock Pro (1 Slop)', category: 'shuttlecock' as const, unit: 'slop', buyPrice: 90000, price: 115000, stock: 20 },
+      { id: generateId('pos'), tenantId, name: 'Air Mineral 600ml', category: 'minuman' as const, unit: 'botol', buyPrice: 3000, price: 6000, stock: 48 },
+      { id: generateId('pos'), tenantId, name: 'Minuman Isotonik Dingin', category: 'minuman' as const, unit: 'botol', buyPrice: 6500, price: 10000, stock: 36 },
+      { id: generateId('pos'), tenantId, name: 'Sewa Raket Carbon', category: 'sewa' as const, unit: 'sesi', buyPrice: 5000, price: 20000, stock: 6 },
+    ];
+    state.posItems.push(...starterPos);
+    state.stockMovements = state.stockMovements || [];
+    for (const sp of starterPos) {
+      state.stockMovements.unshift({
+        id: generateId('sm'),
+        tenantId,
+        itemId: sp.id,
+        itemName: sp.name,
+        type: 'in',
+        qty: sp.stock,
+        buyPrice: sp.buyPrice,
+        sellPrice: sp.price,
+        note: 'Stok awal pendaftaran GOR',
+        actorName: 'Owner GOR',
+        createdAt: new Date().toISOString(),
+      });
+    }
+
     // Register Owner Gmail into staff & user directory so Google Sign-In immediately grants Owner RBAC
     state.staff.push({
       id: generateId('stf'),
@@ -2463,14 +2902,14 @@ async function startServer() {
       shift: 'Owner / Penuh Waktu',
       active: true,
     });
-    const existingOwner = state.players.find(
+    let ownerUser = state.players.find(
       (p) => p.email.toLowerCase() === cleanOwnerEmail
     );
-    if (existingOwner) {
-      existingOwner.role = 'owner';
-      existingOwner.tenantId = tenantId;
+    if (ownerUser) {
+      ownerUser.role = 'owner';
+      ownerUser.tenantId = tenantId;
     } else {
-      state.players.push({
+      ownerUser = {
         id: generateId('p'),
         googleId: `pending-${crypto.randomUUID().slice(0, 10)}`,
         email: cleanOwnerEmail,
@@ -2480,11 +2919,146 @@ async function startServer() {
         role: 'owner',
         tenantId,
         createdAt: new Date().toISOString(),
-      });
+      };
+      state.players.push(ownerUser);
     }
 
+    addAudit(
+      tenantId,
+      'Self-Service Onboarding',
+      'owner',
+      'TENANT_REGISTERED',
+      `Tenant baru ${cleanName} (${city || 'Jakarta Selatan'}) terdaftar pada paket ${validPlan.toUpperCase()} dengan Owner ${cleanOwnerEmail}`
+    );
+
     await dbEngine.commit();
-    res.status(201).json({ tenant, ownerEmail: cleanOwnerEmail });
+    const ownerToken = signToken({
+      userId: ownerUser.id,
+      email: ownerUser.email,
+      role: ownerUser.role,
+      tenantId: ownerUser.tenantId,
+    });
+    setSessionCookie(req, res, ownerToken);
+    res.status(201).json({ tenant, ownerEmail: cleanOwnerEmail, user: ownerUser, token: ownerToken });
+  });
+
+  // Comprehensive Financial & POS Stock Report (Daily, Weekly, Monthly)
+  app.get('/api/tenants/:tenantId/reports', requireTenantRole(['owner', 'super_admin']), (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'GOR tidak ditemukan.' });
+      return;
+    }
+
+    const today = getTodayIsoDate();
+    const todayDate = new Date(`${today}T00:00:00`);
+    const weekAgo = new Date(todayDate.getTime() - 6 * 86400_000).toISOString().slice(0, 10);
+    const monthPrefix = today.slice(0, 7); // YYYY-MM
+
+    const posItemMap = new Map(
+      state.posItems.filter((i) => i.tenantId === tenant.id).map((i) => [i.id, i])
+    );
+
+    const validBookings = state.bookings.filter(
+      (b) => b.tenantId === tenant.id && b.status !== 'cancelled'
+    );
+
+    const calcBucket = (list: Booking[]) => {
+      let courtRevenue = 0;
+      let posRevenue = 0;
+      let posCost = 0;
+      for (const b of list) {
+        const netCourt = Math.max(0, b.baseAmount - b.discountAmount);
+        courtRevenue += netCourt;
+        posRevenue += b.posAmount;
+        for (const ob of b.openBillItems || []) {
+          const item = posItemMap.get(ob.itemId);
+          posCost += (item?.buyPrice ?? 0) * ob.qty;
+        }
+      }
+      return {
+        bookingCount: list.length,
+        courtRevenue,
+        posRevenue,
+        posCost,
+        posProfit: Math.max(0, posRevenue - posCost),
+        totalRevenue: courtRevenue + posRevenue,
+      };
+    };
+
+    const todayList = validBookings.filter((b) => b.date === today);
+    const weekList = validBookings.filter((b) => b.date >= weekAgo && b.date <= today);
+    const monthList = validBookings.filter((b) => b.date.startsWith(monthPrefix));
+
+    // Daily breakdown grouped by date
+    const byDate = new Map<string, Booking[]>();
+    for (const b of validBookings) {
+      const arr = byDate.get(b.date) || [];
+      arr.push(b);
+      byDate.set(b.date, arr);
+    }
+    const dailyBreakdown = Array.from(byDate.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, 31)
+      .map(([d, list]) => ({
+        date: d,
+        ...calcBucket(list),
+      }));
+
+    // Payment method breakdown
+    const methodMap = new Map<string, { method: string; count: number; amount: number }>();
+    for (const b of validBookings) {
+      if (b.paidAmount <= 0) continue;
+      const m = b.paymentMethod || 'cash';
+      const prev = methodMap.get(m) || { method: m, count: 0, amount: 0 };
+      prev.count += 1;
+      prev.amount += b.paidAmount;
+      methodMap.set(m, prev);
+    }
+
+    const movements = (state.stockMovements || [])
+      .filter((sm) => sm.tenantId === tenant.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+    const totalStockIn = movements
+      .filter((m) => m.type === 'in')
+      .reduce((s, m) => s + m.qty, 0);
+    const totalStockOut = movements
+      .filter((m) => m.type === 'out')
+      .reduce((s, m) => s + m.qty, 0);
+    const totalPosRevenueFromMovements = movements
+      .filter((m) => m.type === 'out')
+      .reduce((s, m) => s + m.qty * m.sellPrice, 0);
+    const totalPosCostFromMovements = movements
+      .filter((m) => m.type === 'out')
+      .reduce((s, m) => s + m.qty * m.buyPrice, 0);
+
+    const lowStockItems = state.posItems
+      .filter((i) => i.tenantId === tenant.id && i.stock <= 10)
+      .map((i) => ({ id: i.id, name: i.name, stock: i.stock, unit: i.unit }));
+
+    res.json({
+      generatedAt: new Date().toISOString(),
+      period: { today, weekAgo, monthPrefix },
+      summary: {
+        today: calcBucket(todayList),
+        week: calcBucket(weekList),
+        month: calcBucket(monthList),
+        allTime: calcBucket(validBookings),
+      },
+      dailyBreakdown,
+      paymentBreakdown: Array.from(methodMap.values()),
+      posSummary: {
+        totalStockIn,
+        totalStockOut,
+        totalPosRevenue: totalPosRevenueFromMovements,
+        totalPosCost: totalPosCostFromMovements,
+        totalPosProfit: Math.max(0, totalPosRevenueFromMovements - totalPosCostFromMovements),
+        lowStockItems,
+      },
+      stockMovements: movements.slice(0, 60),
+    });
   });
 
   // =========================================================================
@@ -2740,37 +3314,305 @@ async function startServer() {
 
   app.get('/api/super-admin/overview', requireTenantRole(['super_admin'], 'super_admin'), (_req: Request, res: Response) => {
     const state = dbEngine.getState();
+    const tenantMap = new Map(state.tenants.map((t) => [t.id, t]));
+
     const tenantSummaries = state.tenants.map((t) => {
       const plan = state.plans.find((p) => p.id === t.subscriptionPlanId)!;
       const courtsCount = state.courts.filter((c) => c.tenantId === t.id).length;
       const bookingsCount = state.bookings.filter((b) => b.tenantId === t.id).length;
+      const staffCount = state.staff.filter((s) => s.tenantId === t.id && s.active).length;
+      const ownerStaff = state.staff.find((s) => s.tenantId === t.id && s.role === 'owner' && s.active);
       const ps = state.paymentSettings.find((p) => p.tenantId === t.id)!;
       return {
         tenant: t,
         plan,
         courtsCount,
         bookingsCount,
+        staffCount,
+        ownerEmail: ownerStaff?.email || null,
         paymentSettings: ps,
       };
     });
-    const mrr = tenantSummaries.reduce((s, item) => s + item.plan.priceMonthly, 0);
+
+    const mrr = tenantSummaries
+      .filter((item) => item.tenant.isActive)
+      .reduce((s, item) => s + item.plan.priceMonthly, 0);
     const totalPgGmv = state.payments
       .filter((p) => p.method === 'pg_qris' && p.status === 'verified')
       .reduce((s, p) => s + p.amount, 0);
+    const totalPlatformFee = state.payments
+      .filter((p) => p.status === 'verified')
+      .reduce((s, p) => s + (p.convenienceFee || 0), 0);
+    const totalPayouts = state.payouts.reduce((s, p) => s + p.amount, 0);
+
+    const users = state.players.map((u) => {
+      const userBookings = state.bookings.filter((b) => b.playerId === u.id);
+      const bookedTenantIds = Array.from(new Set(userBookings.map((b) => b.tenantId)));
+      return {
+        ...sanitizeUser(u),
+        tenantName: u.tenantId ? tenantMap.get(u.tenantId)?.name ?? null : null,
+        bookingsCount: userBookings.length,
+        bookedTenantIds,
+      };
+    });
+
+    const payments = state.payments
+      .slice(0, 50)
+      .map((p) => {
+        const booking = state.bookings.find((b) => b.id === p.bookingId);
+        return {
+          ...p,
+          tenantName: tenantMap.get(p.tenantId)?.name ?? p.tenantId,
+          customerName: booking?.customerName ?? '—',
+        };
+      });
+
+    const payouts = state.payouts.map((po) => ({
+      ...po,
+      tenantName: tenantMap.get(po.tenantId)?.name ?? po.tenantId,
+    }));
+
+    const activationHistory = [...state.auditLogs]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 40)
+      .map((log) => ({
+        ...log,
+        tenantName: tenantMap.get(log.tenantId)?.name ?? 'Platform Global',
+      }));
 
     res.json({
       tenantSummaries,
       plans: state.plans,
+      users,
+      payments,
+      payouts,
+      activationHistory,
       stats: {
         totalTenants: state.tenants.length,
+        activeTenants: state.tenants.filter((t) => t.isActive).length,
+        totalUsers: state.players.length,
         totalPlayers: state.players.filter((p) => p.role === 'player').length,
         mrr,
         totalPgGmv,
+        totalPlatformFee,
+        totalPayouts,
         pendingKycCount: tenantSummaries.filter(
           (t) => t.paymentSettings.kycStatus === 'pending'
         ).length,
       },
     });
+  });
+
+  // Super Admin: Activate/Suspend Tenant, Change Plan, Extend Subscription
+  app.patch('/api/super-admin/tenants/:tenantId', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant tidak ditemukan.' });
+      return;
+    }
+    const { isActive, subscriptionPlanId, subscriptionExpiresAt } = req.body ?? {};
+    const changes: string[] = [];
+
+    if (typeof isActive === 'boolean' && isActive !== tenant.isActive) {
+      tenant.isActive = isActive;
+      changes.push(isActive ? 'Diaktifkan kembali' : 'Disuspend');
+    }
+    if (
+      subscriptionPlanId === 'starter' ||
+      subscriptionPlanId === 'growth' ||
+      subscriptionPlanId === 'pro'
+    ) {
+      if (subscriptionPlanId !== tenant.subscriptionPlanId) {
+        tenant.subscriptionPlanId = subscriptionPlanId;
+        changes.push(`Paket diubah ke ${subscriptionPlanId.toUpperCase()}`);
+      }
+    }
+    if (typeof subscriptionExpiresAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(subscriptionExpiresAt)) {
+      tenant.subscriptionExpiresAt = subscriptionExpiresAt;
+      changes.push(`Masa aktif s/d ${subscriptionExpiresAt}`);
+    }
+
+    if (changes.length > 0) {
+      addAudit(
+        tenant.id,
+        'Super Admin Platform',
+        'super_admin',
+        'SUPER_ADMIN_TENANT_UPDATE',
+        `${tenant.name}: ${changes.join(' · ')}`
+      );
+      await dbEngine.commit();
+    }
+    res.json({ tenant });
+  });
+
+  // Super Admin: Create New User at Any RBAC Level
+  app.post('/api/super-admin/users', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const { name, email, phoneWa, password, role, tenantId } = req.body ?? {};
+    const cleanName = String(name || '').trim().slice(0, 80);
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPhone = typeof phoneWa === 'string' ? normalizePhone(phoneWa) : '';
+    const validRole: UserRole =
+      role === 'super_admin' || role === 'owner' || role === 'cashier' ? role : 'player';
+
+    if (cleanName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'Nama dan email valid wajib diisi.' });
+      return;
+    }
+    if (state.players.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      res.status(409).json({ error: 'Email tersebut sudah terdaftar.' });
+      return;
+    }
+
+    const assignedTenantId =
+      validRole === 'owner' || validRole === 'cashier'
+        ? typeof tenantId === 'string' && tenantId
+          ? tenantId
+          : state.tenants[0]?.id ?? null
+        : null;
+
+    const newUser: Player = {
+      id: generateId('p'),
+      googleId: `admin-created-${crypto.randomUUID().slice(0, 10)}`,
+      email: cleanEmail,
+      name: cleanName,
+      phoneWa: cleanPhone,
+      avatarUrl: '',
+      role: validRole,
+      tenantId: assignedTenantId,
+      passwordHash:
+        typeof password === 'string' && password.length >= 6
+          ? hashPassword(password)
+          : null,
+      createdAt: new Date().toISOString(),
+    };
+    state.players.push(newUser);
+
+    if ((validRole === 'owner' || validRole === 'cashier') && assignedTenantId) {
+      state.staff.push({
+        id: generateId('stf'),
+        tenantId: assignedTenantId,
+        name: cleanName,
+        email: cleanEmail,
+        role: validRole,
+        shift: validRole === 'owner' ? 'Owner / Penuh Waktu' : 'Shift Operasional',
+        active: true,
+      });
+    }
+
+    addAudit(
+      assignedTenantId || state.tenants[0]?.id || 'platform',
+      'Super Admin Platform',
+      'super_admin',
+      'CREATE_USER',
+      `Super Admin menambahkan user ${cleanName} (${cleanEmail}) sebagai ${validRole.toUpperCase()}`
+    );
+    await dbEngine.commit();
+    res.status(201).json({ user: sanitizeUser(newUser) });
+  });
+
+  // Super Admin: Delete User
+  app.delete('/api/super-admin/users/:userId', requireTenantRole(['super_admin'], 'super_admin'), async (req: AuthedRequest, res: Response) => {
+    const state = dbEngine.getState();
+    const idx = state.players.findIndex((u) => u.id === req.params.userId);
+    if (idx < 0) {
+      res.status(404).json({ error: 'User tidak ditemukan.' });
+      return;
+    }
+    const target = state.players[idx];
+    if (req.session && req.session.userId === target.id) {
+      res.status(400).json({ error: 'Anda tidak dapat menghapus akun Super Admin yang sedang login.' });
+      return;
+    }
+    state.players.splice(idx, 1);
+    for (const s of state.staff) {
+      if (s.email.toLowerCase() === target.email.toLowerCase()) {
+        s.active = false;
+      }
+    }
+    addAudit(
+      target.tenantId || state.tenants[0]?.id || 'platform',
+      'Super Admin Platform',
+      'super_admin',
+      'DELETE_USER',
+      `Super Admin menghapus user ${target.name} (${target.email})`
+    );
+    await dbEngine.commit();
+    res.json({ ok: true });
+  });
+
+  // Super Admin: Update User RBAC Role & Tenant Binding
+  app.patch('/api/super-admin/users/:userId/role', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const user = state.players.find((u) => u.id === req.params.userId);
+    if (!user) {
+      res.status(404).json({ error: 'User tidak ditemukan.' });
+      return;
+    }
+    const { role, tenantId } = req.body ?? {};
+    if (role !== 'player' && role !== 'cashier' && role !== 'owner' && role !== 'super_admin') {
+      res.status(400).json({ error: 'Role tidak valid.' });
+      return;
+    }
+    const nextTenantId =
+      role === 'owner' || role === 'cashier'
+        ? typeof tenantId === 'string' && tenantId
+          ? tenantId
+          : state.tenants[0]?.id ?? null
+        : null;
+
+    user.role = role;
+    user.tenantId = nextTenantId;
+
+    // Sync tenant staff table so Google Sign-In RBAC stays consistent
+    for (const s of state.staff) {
+      if (s.email.toLowerCase() === user.email.toLowerCase()) {
+        s.active = false;
+      }
+    }
+    if ((role === 'owner' || role === 'cashier') && nextTenantId) {
+      state.staff.push({
+        id: generateId('stf'),
+        tenantId: nextTenantId,
+        name: user.name,
+        email: user.email,
+        role,
+        shift: role === 'owner' ? 'Owner / Penuh Waktu' : 'Shift Operasional',
+        active: true,
+      });
+    }
+
+    addAudit(
+      nextTenantId || state.tenants[0]?.id || 'platform',
+      'Super Admin Platform',
+      'super_admin',
+      'UPDATE_USER_ROLE',
+      `Role ${user.email} diubah menjadi ${role.toUpperCase()}${nextTenantId ? ` (tenant ${nextTenantId})` : ''}`
+    );
+    await dbEngine.commit();
+    res.json({ user });
+  });
+
+  // Super Admin: Update Payout Status
+  app.patch('/api/super-admin/payouts/:payoutId/status', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const payout = state.payouts.find((p) => p.id === req.params.payoutId);
+    if (!payout) {
+      res.status(404).json({ error: 'Data payout tidak ditemukan.' });
+      return;
+    }
+    const nextStatus = req.body?.status === 'processing' ? 'processing' : 'completed';
+    payout.status = nextStatus;
+    addAudit(
+      payout.tenantId,
+      'Super Admin Platform',
+      'super_admin',
+      'UPDATE_PAYOUT_STATUS',
+      `Status payout ${payout.pgPayoutId} (Rp${payout.amount.toLocaleString('id-ID')}) diubah menjadi ${nextStatus.toUpperCase()}`
+    );
+    await dbEngine.commit();
+    res.json({ payout });
   });
 
   app.post('/api/super-admin/tenants/:tenantId/verify-kyc', requireTenantRole(['super_admin'], 'super_admin'), async (req: Request, res: Response) => {

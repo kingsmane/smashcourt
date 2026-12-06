@@ -14,6 +14,7 @@ import type {
   PricingRule,
   RecurringSchedule,
   StaffMember,
+  StockMovement,
   SubscriptionPlan,
   Tenant,
   TenantAd,
@@ -39,6 +40,7 @@ export interface AppDataState {
     usedAt: string;
   }>;
   posItems: PosItem[];
+  stockMovements: StockMovement[];
   courtScreens: CourtScreenConfig[];
   tenantAds: TenantAd[];
   paymentSettings: TenantPaymentSettings[];
@@ -727,16 +729,58 @@ export function createSeedState(): AppDataState {
   ];
 
   const posItems: PosItem[] = [
-    { id: 'pos-s1', tenantId: 't-senayan', name: 'Shuttlecock Gajahmada Pro (1 Slop)', category: 'shuttlecock', unit: 'slop', price: 115000, stock: 28 },
-    { id: 'pos-s2', tenantId: 't-senayan', name: 'Shuttlecock Satuan (Bulu Angsa)', category: 'shuttlecock', unit: 'pcs', price: 12000, stock: 64 },
-    { id: 'pos-s3', tenantId: 't-senayan', name: 'Air Mineral 600ml', category: 'minuman', unit: 'botol', price: 6000, stock: 120 },
-    { id: 'pos-s4', tenantId: 't-senayan', name: 'Minuman Isotonik 500ml', category: 'minuman', unit: 'botol', price: 10000, stock: 75 },
-    { id: 'pos-s5', tenantId: 't-senayan', name: 'Sewa Raket Carbon Pro', category: 'sewa', unit: 'sesi', price: 25000, stock: 10 },
-    { id: 'pos-s6', tenantId: 't-senayan', name: 'Pasang Grip Handuk + Jasa', category: 'servis', unit: 'pcs', price: 18000, stock: 40 },
-    { id: 'pos-s7', tenantId: 't-senayan', name: 'Pasang Senar BG66 Ultimax', category: 'servis', unit: 'raket', price: 95000, stock: 15 },
-    { id: 'pos-g1', tenantId: 't-garuda', name: 'Shuttlecock JP Gold (1 Slop)', category: 'shuttlecock', unit: 'slop', price: 105000, stock: 20 },
-    { id: 'pos-g2', tenantId: 't-garuda', name: 'Air Mineral 600ml', category: 'minuman', unit: 'botol', price: 5000, stock: 80 },
-    { id: 'pos-g3', tenantId: 't-garuda', name: 'Sewa Raket Standar', category: 'sewa', unit: 'sesi', price: 20000, stock: 8 },
+    { id: 'pos-s1', tenantId: 't-senayan', name: 'Shuttlecock Gajahmada Pro (1 Slop)', category: 'shuttlecock', unit: 'slop', buyPrice: 92000, price: 115000, stock: 28 },
+    { id: 'pos-s2', tenantId: 't-senayan', name: 'Shuttlecock Satuan (Bulu Angsa)', category: 'shuttlecock', unit: 'pcs', buyPrice: 8500, price: 12000, stock: 64 },
+    { id: 'pos-s3', tenantId: 't-senayan', name: 'Air Mineral 600ml', category: 'minuman', unit: 'botol', buyPrice: 3200, price: 6000, stock: 120 },
+    { id: 'pos-s4', tenantId: 't-senayan', name: 'Minuman Isotonik 500ml', category: 'minuman', unit: 'botol', buyPrice: 6500, price: 10000, stock: 75 },
+    { id: 'pos-s5', tenantId: 't-senayan', name: 'Sewa Raket Carbon Pro', category: 'sewa', unit: 'sesi', buyPrice: 5000, price: 25000, stock: 10 },
+    { id: 'pos-s6', tenantId: 't-senayan', name: 'Pasang Grip Handuk + Jasa', category: 'servis', unit: 'pcs', buyPrice: 9000, price: 18000, stock: 40 },
+    { id: 'pos-s7', tenantId: 't-senayan', name: 'Pasang Senar BG66 Ultimax', category: 'servis', unit: 'raket', buyPrice: 65000, price: 95000, stock: 15 },
+    { id: 'pos-g1', tenantId: 't-garuda', name: 'Shuttlecock JP Gold (1 Slop)', category: 'shuttlecock', unit: 'slop', buyPrice: 85000, price: 105000, stock: 20 },
+    { id: 'pos-g2', tenantId: 't-garuda', name: 'Air Mineral 600ml', category: 'minuman', unit: 'botol', buyPrice: 3000, price: 5000, stock: 80 },
+    { id: 'pos-g3', tenantId: 't-garuda', name: 'Sewa Raket Standar', category: 'sewa', unit: 'sesi', buyPrice: 3000, price: 20000, stock: 8 },
+  ];
+
+  const stockMovements: StockMovement[] = [
+    {
+      id: 'sm-1',
+      tenantId: 't-senayan',
+      itemId: 'pos-s1',
+      itemName: 'Shuttlecock Gajahmada Pro (1 Slop)',
+      type: 'in',
+      qty: 30,
+      buyPrice: 92000,
+      sellPrice: 115000,
+      note: 'Pembelian stok awal gudang',
+      actorName: 'Hendra Wijaya',
+      createdAt: new Date(Date.now() - 86400_000 * 2).toISOString(),
+    },
+    {
+      id: 'sm-2',
+      tenantId: 't-senayan',
+      itemId: 'pos-s1',
+      itemName: 'Shuttlecock Gajahmada Pro (1 Slop)',
+      type: 'out',
+      qty: 2,
+      buyPrice: 92000,
+      sellPrice: 115000,
+      note: 'Terjual via Open Bill - Budi Santoso',
+      actorName: 'Rina Kusuma',
+      createdAt: new Date(Date.now() - 3600_000 * 3).toISOString(),
+    },
+    {
+      id: 'sm-3',
+      tenantId: 't-senayan',
+      itemId: 'pos-s4',
+      itemName: 'Minuman Isotonik 500ml',
+      type: 'out',
+      qty: 4,
+      buyPrice: 6500,
+      sellPrice: 10000,
+      note: 'Terjual via Open Bill - Budi Santoso',
+      actorName: 'Rina Kusuma',
+      createdAt: new Date(Date.now() - 3600_000 * 2).toISOString(),
+    },
   ];
 
   const courtScreens: CourtScreenConfig[] = courts.map((court) => ({
@@ -935,6 +979,7 @@ export function createSeedState(): AppDataState {
     vouchers,
     voucherRedemptions: [],
     posItems,
+    stockMovements,
     courtScreens,
     tenantAds,
     paymentSettings,
@@ -1035,8 +1080,11 @@ class NeonDatabaseEngine {
           avatar_url TEXT NOT NULL DEFAULT '',
           role TEXT NOT NULL DEFAULT 'player',
           tenant_id TEXT,
+          password_hash TEXT,
           created_at TEXT NOT NULL
         );
+
+        ALTER TABLE players ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
         CREATE TABLE IF NOT EXISTS courts (
           id TEXT PRIMARY KEY,
@@ -1065,11 +1113,212 @@ class NeonDatabaseEngine {
           created_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS pricing_rules (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          floor_type TEXT NOT NULL,
+          day_type TEXT NOT NULL,
+          start_hour INTEGER NOT NULL,
+          end_hour INTEGER NOT NULL,
+          customer_type TEXT NOT NULL,
+          hourly_rate INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS recurring_schedules (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          court_id TEXT NOT NULL REFERENCES courts(id),
+          player_id TEXT,
+          customer_name TEXT NOT NULL,
+          customer_phone TEXT NOT NULL,
+          day_of_week INTEGER NOT NULL,
+          start_hour INTEGER NOT NULL,
+          end_hour INTEGER NOT NULL,
+          valid_until TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS tenant_vouchers (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          code TEXT NOT NULL,
+          title TEXT NOT NULL,
+          discount_type TEXT NOT NULL,
+          discount_value INTEGER NOT NULL,
+          min_hours INTEGER NOT NULL DEFAULT 1,
+          valid_days TEXT NOT NULL DEFAULT 'all',
+          valid_start_hour INTEGER NOT NULL DEFAULT 0,
+          valid_end_hour INTEGER NOT NULL DEFAULT 24,
+          max_usage_per_player INTEGER NOT NULL DEFAULT 1,
+          expires_at TEXT NOT NULL,
+          is_active BOOLEAN NOT NULL DEFAULT true
+        );
+
+        CREATE TABLE IF NOT EXISTS voucher_redemptions (
+          id TEXT PRIMARY KEY,
+          voucher_id TEXT NOT NULL,
+          player_id TEXT NOT NULL,
+          booking_id TEXT NOT NULL,
+          used_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS pos_items (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          name TEXT NOT NULL,
+          category TEXT NOT NULL,
+          unit TEXT NOT NULL,
+          buy_price INTEGER NOT NULL DEFAULT 0,
+          price INTEGER NOT NULL,
+          stock INTEGER NOT NULL DEFAULT 0
+        );
+
+        ALTER TABLE pos_items ADD COLUMN IF NOT EXISTS buy_price INTEGER NOT NULL DEFAULT 0;
+
+        CREATE TABLE IF NOT EXISTS stock_movements (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          item_id TEXT NOT NULL,
+          item_name TEXT NOT NULL,
+          movement_type TEXT NOT NULL,
+          qty INTEGER NOT NULL,
+          buy_price INTEGER NOT NULL DEFAULT 0,
+          sell_price INTEGER NOT NULL DEFAULT 0,
+          note TEXT NOT NULL DEFAULT '',
+          actor_name TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS open_bills (
+          id TEXT PRIMARY KEY,
+          booking_id TEXT NOT NULL REFERENCES bookings(id),
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          item_id TEXT NOT NULL,
+          item_name TEXT NOT NULL,
+          qty INTEGER NOT NULL,
+          unit_price INTEGER NOT NULL,
+          subtotal INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS court_screens (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          court_id TEXT NOT NULL REFERENCES courts(id),
+          device_token TEXT UNIQUE NOT NULL,
+          ad_interval_sec INTEGER NOT NULL DEFAULT 25,
+          ad_duration_sec INTEGER NOT NULL DEFAULT 10,
+          sound_enabled BOOLEAN NOT NULL DEFAULT true
+        );
+
+        CREATE TABLE IF NOT EXISTS tenant_ads (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          partner_name TEXT NOT NULL,
+          headline TEXT NOT NULL,
+          subtext TEXT NOT NULL DEFAULT '',
+          media_type TEXT NOT NULL DEFAULT 'image',
+          media_url TEXT NOT NULL,
+          target_court_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+          start_date TEXT NOT NULL,
+          end_date TEXT NOT NULL,
+          is_active BOOLEAN NOT NULL DEFAULT true
+        );
+
+        CREATE TABLE IF NOT EXISTS tenant_payment_settings (
+          tenant_id TEXT PRIMARY KEY REFERENCES tenants(id),
+          manual_enabled BOOLEAN NOT NULL DEFAULT true,
+          bank_accounts_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          static_qris_enabled BOOLEAN NOT NULL DEFAULT true,
+          static_qris_url TEXT,
+          pg_enabled BOOLEAN NOT NULL DEFAULT false,
+          pg_subaccount_id TEXT,
+          kyc_status TEXT NOT NULL DEFAULT 'not_submitted',
+          convenience_fee INTEGER NOT NULL DEFAULT 2500,
+          pg_balance INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS payments (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          booking_id TEXT NOT NULL,
+          method TEXT NOT NULL,
+          amount INTEGER NOT NULL,
+          convenience_fee INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL,
+          proof_url TEXT,
+          pg_ref_id TEXT,
+          verified_by TEXT,
+          paid_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS tenant_payouts (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          bank_name TEXT NOT NULL,
+          account_number TEXT NOT NULL,
+          account_holder TEXT NOT NULL,
+          amount INTEGER NOT NULL,
+          payout_fee INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL,
+          pg_payout_id TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS staff_members (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          name TEXT NOT NULL,
+          email TEXT NOT NULL,
+          role TEXT NOT NULL,
+          shift TEXT NOT NULL,
+          active BOOLEAN NOT NULL DEFAULT true
+        );
+
+        CREATE TABLE IF NOT EXISTS cashier_shifts (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id),
+          cashier_name TEXT NOT NULL,
+          shift_label TEXT NOT NULL,
+          shift_date TEXT NOT NULL,
+          cash_total INTEGER NOT NULL DEFAULT 0,
+          transfer_total INTEGER NOT NULL DEFAULT 0,
+          qris_total INTEGER NOT NULL DEFAULT 0,
+          total_revenue INTEGER NOT NULL DEFAULT 0,
+          booking_count INTEGER NOT NULL DEFAULT 0,
+          notes TEXT NOT NULL DEFAULT '',
+          closed_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS audit_logs (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          actor_name TEXT NOT NULL,
+          actor_role TEXT NOT NULL,
+          action TEXT NOT NULL,
+          detail TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS app_state_store (
           key TEXT PRIMARY KEY,
           state_json JSONB NOT NULL,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        -- PRD §7 Performance & Multi-Tenant Isolation Indexes
+        CREATE INDEX IF NOT EXISTS idx_players_phone_wa ON players(phone_wa);
+        CREATE INDEX IF NOT EXISTS idx_courts_tenant ON courts(tenant_id);
+        CREATE INDEX IF NOT EXISTS idx_bookings_tenant_date ON bookings(tenant_id, booking_date);
+        CREATE INDEX IF NOT EXISTS idx_bookings_player ON bookings(player_id);
+        CREATE INDEX IF NOT EXISTS idx_pricing_rules_tenant ON pricing_rules(tenant_id);
+        CREATE INDEX IF NOT EXISTS idx_vouchers_tenant ON tenant_vouchers(tenant_id);
+        CREATE INDEX IF NOT EXISTS idx_pos_items_tenant ON pos_items(tenant_id);
+        CREATE INDEX IF NOT EXISTS idx_stock_movements_tenant ON stock_movements(tenant_id);
+        CREATE INDEX IF NOT EXISTS idx_open_bills_booking ON open_bills(booking_id);
+        CREATE INDEX IF NOT EXISTS idx_payments_tenant ON payments(tenant_id);
+        CREATE INDEX IF NOT EXISTS idx_payouts_tenant ON tenant_payouts(tenant_id);
+        CREATE INDEX IF NOT EXISTS idx_staff_tenant_email ON staff_members(tenant_id, email);
+        CREATE INDEX IF NOT EXISTS idx_shifts_tenant_date ON cashier_shifts(tenant_id, shift_date);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant ON audit_logs(tenant_id);
       `);
 
       const existing = await this.pool.query(
@@ -1083,7 +1332,10 @@ class NeonDatabaseEngine {
           ...createSeedState(),
           ...loaded,
           shifts: Array.isArray(loaded.shifts) ? loaded.shifts : [],
+          stockMovements: Array.isArray(loaded.stockMovements) ? loaded.stockMovements : [],
         };
+        // Backfill & sync all normalized PRD relational tables on startup
+        await this.persistToNeon();
       } else {
         this.state = createSeedState();
         await this.persistToNeon();
@@ -1120,7 +1372,7 @@ class NeonDatabaseEngine {
         ['primary', JSON.stringify(this.state)]
       );
 
-      // Keep normalized relational tables synced for direct SQL queries on Neon
+      // Keep ALL normalized PRD relational tables synced for direct SQL queries on Neon
       for (const plan of this.state.plans) {
         await client.query(
           `INSERT INTO subscription_plans (id, name, tagline, max_courts, max_ads, max_staff, has_pos, has_vouchers, has_pg, has_crm, price_monthly)
@@ -1148,7 +1400,15 @@ class NeonDatabaseEngine {
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
            ON CONFLICT (id) DO UPDATE SET
              name = EXCLUDED.name,
+             address = EXCLUDED.address,
+             city = EXCLUDED.city,
+             latitude = EXCLUDED.latitude,
+             longitude = EXCLUDED.longitude,
+             open_hour = EXCLUDED.open_hour,
+             close_hour = EXCLUDED.close_hour,
+             whatsapp_number = EXCLUDED.whatsapp_number,
              subscription_plan_id = EXCLUDED.subscription_plan_id,
+             subscription_expires_at = EXCLUDED.subscription_expires_at,
              loyalty_target_visits = EXCLUDED.loyalty_target_visits,
              loyalty_reward_amount = EXCLUDED.loyalty_reward_amount,
              is_active = EXCLUDED.is_active`,
@@ -1175,10 +1435,16 @@ class NeonDatabaseEngine {
 
       for (const p of this.state.players) {
         await client.query(
-          `INSERT INTO players (id, google_id, email, name, phone_wa, avatar_url, role, tenant_id, created_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-           ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, phone_wa = EXCLUDED.phone_wa, role = EXCLUDED.role`,
-          [p.id, p.googleId, p.email, p.name, p.phoneWa, p.avatarUrl, p.role, p.tenantId, p.createdAt]
+          `INSERT INTO players (id, google_id, email, name, phone_wa, avatar_url, role, tenant_id, password_hash, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           ON CONFLICT (id) DO UPDATE SET
+             name = EXCLUDED.name,
+             phone_wa = EXCLUDED.phone_wa,
+             avatar_url = EXCLUDED.avatar_url,
+             role = EXCLUDED.role,
+             tenant_id = EXCLUDED.tenant_id,
+             password_hash = COALESCE(EXCLUDED.password_hash, players.password_hash)`,
+          [p.id, p.googleId, p.email, p.name, p.phoneWa, p.avatarUrl, p.role, p.tenantId, p.passwordHash ?? null, p.createdAt]
         );
       }
 
@@ -1196,6 +1462,11 @@ class NeonDatabaseEngine {
           `INSERT INTO bookings (id, tenant_id, court_id, player_id, booking_type, booking_date, start_hour, end_hour, customer_name, customer_phone, total_amount, paid_amount, status, payload_json, created_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15)
            ON CONFLICT (id) DO UPDATE SET
+             court_id = EXCLUDED.court_id,
+             player_id = EXCLUDED.player_id,
+             booking_date = EXCLUDED.booking_date,
+             start_hour = EXCLUDED.start_hour,
+             end_hour = EXCLUDED.end_hour,
              paid_amount = EXCLUDED.paid_amount,
              total_amount = EXCLUDED.total_amount,
              status = EXCLUDED.status,
@@ -1217,6 +1488,153 @@ class NeonDatabaseEngine {
             JSON.stringify(b),
             b.createdAt,
           ]
+        );
+
+        for (const ob of b.openBillItems || []) {
+          await client.query(
+            `INSERT INTO open_bills (id, booking_id, tenant_id, item_id, item_name, qty, unit_price, subtotal)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+             ON CONFLICT (id) DO UPDATE SET qty = EXCLUDED.qty, subtotal = EXCLUDED.subtotal`,
+            [ob.id, b.id, b.tenantId, ob.itemId, ob.itemName, ob.qty, ob.unitPrice, ob.subtotal]
+          );
+        }
+      }
+
+      for (const r of this.state.pricingRules) {
+        await client.query(
+          `INSERT INTO pricing_rules (id, tenant_id, floor_type, day_type, start_hour, end_hour, customer_type, hourly_rate)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           ON CONFLICT (id) DO UPDATE SET hourly_rate = EXCLUDED.hourly_rate`,
+          [r.id, r.tenantId, r.floorType, r.dayType, r.startHour, r.endHour, r.customerType, r.hourlyRate]
+        );
+      }
+
+      for (const rs of this.state.recurringSchedules) {
+        await client.query(
+          `INSERT INTO recurring_schedules (id, tenant_id, court_id, player_id, customer_name, customer_phone, day_of_week, start_hour, end_hour, valid_until)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           ON CONFLICT (id) DO UPDATE SET valid_until = EXCLUDED.valid_until`,
+          [rs.id, rs.tenantId, rs.courtId, rs.playerId, rs.customerName, rs.customerPhone, rs.dayOfWeek, rs.startHour, rs.endHour, rs.validUntil]
+        );
+      }
+
+      for (const v of this.state.vouchers) {
+        await client.query(
+          `INSERT INTO tenant_vouchers (id, tenant_id, code, title, discount_type, discount_value, min_hours, valid_days, valid_start_hour, valid_end_hour, max_usage_per_player, expires_at, is_active)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           ON CONFLICT (id) DO UPDATE SET is_active = EXCLUDED.is_active`,
+          [v.id, v.tenantId, v.code, v.title, v.discountType, v.discountValue, v.minHours, v.validDays, v.validStartHour, v.validEndHour, v.maxUsagePerPlayer, v.expiresAt, v.isActive]
+        );
+      }
+
+      for (const vr of this.state.voucherRedemptions) {
+        await client.query(
+          `INSERT INTO voucher_redemptions (id, voucher_id, player_id, booking_id, used_at)
+           VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (id) DO NOTHING`,
+          [vr.id, vr.voucherId, vr.playerId, vr.bookingId, vr.usedAt]
+        );
+      }
+
+      for (const item of this.state.posItems) {
+        await client.query(
+          `INSERT INTO pos_items (id, tenant_id, name, category, unit, buy_price, price, stock)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           ON CONFLICT (id) DO UPDATE SET buy_price = EXCLUDED.buy_price, price = EXCLUDED.price, stock = EXCLUDED.stock`,
+          [item.id, item.tenantId, item.name, item.category, item.unit, item.buyPrice ?? 0, item.price, item.stock]
+        );
+      }
+
+      for (const sm of this.state.stockMovements || []) {
+        await client.query(
+          `INSERT INTO stock_movements (id, tenant_id, item_id, item_name, movement_type, qty, buy_price, sell_price, note, actor_name, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+           ON CONFLICT (id) DO NOTHING`,
+          [sm.id, sm.tenantId, sm.itemId, sm.itemName, sm.type, sm.qty, sm.buyPrice, sm.sellPrice, sm.note, sm.actorName, sm.createdAt]
+        );
+      }
+
+      for (const scr of this.state.courtScreens) {
+        await client.query(
+          `INSERT INTO court_screens (id, tenant_id, court_id, device_token, ad_interval_sec, ad_duration_sec, sound_enabled)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (id) DO UPDATE SET
+             device_token = EXCLUDED.device_token,
+             ad_interval_sec = EXCLUDED.ad_interval_sec,
+             ad_duration_sec = EXCLUDED.ad_duration_sec,
+             sound_enabled = EXCLUDED.sound_enabled`,
+          [scr.id, scr.tenantId, scr.courtId, scr.deviceToken, scr.adIntervalSec, scr.adDurationSec, scr.soundEnabled]
+        );
+      }
+
+      for (const ad of this.state.tenantAds) {
+        await client.query(
+          `INSERT INTO tenant_ads (id, tenant_id, partner_name, headline, subtext, media_type, media_url, target_court_ids, start_date, end_date, is_active)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)
+           ON CONFLICT (id) DO UPDATE SET is_active = EXCLUDED.is_active`,
+          [ad.id, ad.tenantId, ad.partnerName, ad.headline, ad.subtext, ad.mediaType, ad.mediaUrl, JSON.stringify(ad.targetCourtIds), ad.startDate, ad.endDate, ad.isActive]
+        );
+      }
+
+      for (const ps of this.state.paymentSettings) {
+        await client.query(
+          `INSERT INTO tenant_payment_settings (tenant_id, manual_enabled, bank_accounts_json, static_qris_enabled, static_qris_url, pg_enabled, pg_subaccount_id, kyc_status, convenience_fee, pg_balance)
+           VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10)
+           ON CONFLICT (tenant_id) DO UPDATE SET
+             manual_enabled = EXCLUDED.manual_enabled,
+             bank_accounts_json = EXCLUDED.bank_accounts_json,
+             static_qris_enabled = EXCLUDED.static_qris_enabled,
+             static_qris_url = EXCLUDED.static_qris_url,
+             pg_enabled = EXCLUDED.pg_enabled,
+             pg_subaccount_id = EXCLUDED.pg_subaccount_id,
+             kyc_status = EXCLUDED.kyc_status,
+             pg_balance = EXCLUDED.pg_balance`,
+          [ps.tenantId, ps.manualEnabled, JSON.stringify(ps.bankAccounts), ps.staticQrisEnabled, ps.staticQrisUrl ?? null, ps.pgEnabled, ps.pgSubaccountId, ps.kycStatus, ps.convenienceFee, ps.pgBalance]
+        );
+      }
+
+      for (const pay of this.state.payments) {
+        await client.query(
+          `INSERT INTO payments (id, tenant_id, booking_id, method, amount, convenience_fee, status, proof_url, pg_ref_id, verified_by, paid_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+           ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, verified_by = EXCLUDED.verified_by`,
+          [pay.id, pay.tenantId, pay.bookingId, pay.method, pay.amount, pay.convenienceFee, pay.status, pay.proofUrl, pay.pgRefId, pay.verifiedBy, pay.paidAt]
+        );
+      }
+
+      for (const po of this.state.payouts) {
+        await client.query(
+          `INSERT INTO tenant_payouts (id, tenant_id, bank_name, account_number, account_holder, amount, payout_fee, status, pg_payout_id, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status`,
+          [po.id, po.tenantId, po.bankName, po.accountNumber, po.accountHolder, po.amount, po.payoutFee, po.status, po.pgPayoutId, po.createdAt]
+        );
+      }
+
+      for (const s of this.state.staff) {
+        await client.query(
+          `INSERT INTO staff_members (id, tenant_id, name, email, role, shift, active)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, shift = EXCLUDED.shift, active = EXCLUDED.active`,
+          [s.id, s.tenantId, s.name, s.email, s.role, s.shift, s.active]
+        );
+      }
+
+      for (const sh of this.state.shifts || []) {
+        await client.query(
+          `INSERT INTO cashier_shifts (id, tenant_id, cashier_name, shift_label, shift_date, cash_total, transfer_total, qris_total, total_revenue, booking_count, notes, closed_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+           ON CONFLICT (id) DO NOTHING`,
+          [sh.id, sh.tenantId, sh.cashierName, sh.shiftLabel, sh.date, sh.cashTotal, sh.transferTotal, sh.qrisTotal, sh.totalRevenue, sh.bookingCount, sh.notes, sh.closedAt]
+        );
+      }
+
+      for (const al of this.state.auditLogs) {
+        await client.query(
+          `INSERT INTO audit_logs (id, tenant_id, actor_name, actor_role, action, detail, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (id) DO NOTHING`,
+          [al.id, al.tenantId, al.actorName, al.actorRole, al.action, al.detail, al.createdAt]
         );
       }
 

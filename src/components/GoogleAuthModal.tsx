@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck, X } from 'lucide-react';
 import { api, setAuthToken } from '../lib/api';
-import type { Player, UserRole } from '../types';
+import type { Player } from '../types';
 
 declare global {
   interface Window {
@@ -29,85 +29,42 @@ interface GoogleAuthModalProps {
   promptReason?: string;
 }
 
-const QUICK_ACCOUNTS: Array<{
-  label: string;
-  sub: string;
-  email: string;
-  name: string;
-  phoneWa: string;
-  roleOverride: UserRole;
-}> = [
-  {
-    label: 'Budi Santoso',
-    sub: 'budi.santoso@gmail.com · Pemain Loyal (4/5 Stamp)',
-    email: 'budi.santoso@gmail.com',
-    name: 'Budi Santoso',
-    phoneWa: '081234567890',
-    roleOverride: 'player',
-  },
-  {
-    label: 'Sari Wijaya',
-    sub: 'sari.wijaya@gmail.com · Pemain Reguler',
-    email: 'sari.wijaya@gmail.com',
-    name: 'Sari Wijaya',
-    phoneWa: '081398765432',
-    roleOverride: 'player',
-  },
-  {
-    label: 'Hendra Wijaya',
-    sub: 'hendra.owner@gmail.com · Owner GOR Senayan',
-    email: 'hendra.owner@gmail.com',
-    name: 'Hendra Wijaya (Owner)',
-    phoneWa: '08119001122',
-    roleOverride: 'owner',
-  },
-  {
-    label: 'Rina Kasir',
-    sub: 'rina.kasir@gmail.com · Kasir Lapangan',
-    email: 'rina.kasir@gmail.com',
-    name: 'Rina Kasir',
-    phoneWa: '08118877665',
-    roleOverride: 'cashier',
-  },
-  {
-    label: 'Super Admin Platform',
-    sub: 'admin.platform@smashcourt.id · Verifikasi KYC & Tenant',
-    email: 'admin.platform@smashcourt.id',
-    name: 'Super Admin Platform',
-    phoneWa: '08110000999',
-    roleOverride: 'super_admin',
-  },
-];
-
 export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
   open,
   onClose,
   onSuccess,
   promptReason,
 }) => {
-  const [customEmail, setCustomEmail] = useState('');
-  const [customName, setCustomName] = useState('');
-  const [customWa, setCustomWa] = useState('');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phoneWa, setPhoneWa] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [configLoading, setConfigLoading] = useState(true);
+  const [gsiReady, setGsiReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [googleClientId, setGoogleClientId] = useState<string>('');
   const gsiBtnRef = useRef<HTMLDivElement | null>(null);
+  const handleGoogleTokenRef = useRef<(idToken: string) => void>(() => {});
 
-  const handleLogin = async (payload: {
-    idToken?: string;
-    email?: string;
-    name?: string;
-    phoneWa?: string;
-    roleOverride?: UserRole;
-  }) => {
+  const completeAuth = (token: string, user: Player) => {
+    setAuthToken(token);
+    setPassword('');
+    setConfirmPassword('');
+    onSuccess(user);
+    onClose();
+  };
+
+  const handleGoogleToken = async (idToken: string) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.googleLogin(payload);
-      setAuthToken(res.token);
-      onSuccess(res.user);
-      onClose();
+      const res = await api.googleLogin({ idToken });
+      completeAuth(res.token, res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal masuk dengan Google.');
     } finally {
@@ -115,55 +72,17 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     }
   };
 
+  handleGoogleTokenRef.current = handleGoogleToken;
+
+  // Pre-fetch public OAuth config immediately on app mount
   useEffect(() => {
-    if (!open) return;
     let active = true;
-    setConfigLoading(true);
     api
       .getPublicConfig()
       .then((cfg) => {
         if (!active) return;
         setGoogleClientId(cfg.googleClientId || '');
         setConfigLoading(false);
-        if (!cfg.googleClientId) return;
-
-        const renderGsi = () => {
-          if (!active || !gsiBtnRef.current || !window.google?.accounts?.id) return;
-          gsiBtnRef.current.innerHTML = '';
-          window.google.accounts.id.initialize({
-            client_id: cfg.googleClientId,
-            callback: (response) => {
-              if (response.credential) {
-                handleLogin({ idToken: response.credential });
-              }
-            },
-          });
-          window.google.accounts.id.renderButton(gsiBtnRef.current, {
-            theme: 'filled_black',
-            size: 'large',
-            shape: 'rectangular',
-            width: 360,
-            text: 'continue_with',
-          });
-        };
-
-        if (window.google?.accounts?.id) {
-          renderGsi();
-        } else {
-          const existing = document.querySelector<HTMLScriptElement>(
-            'script[src="https://accounts.google.com/gsi/client"]'
-          );
-          if (existing) {
-            existing.addEventListener('load', renderGsi, { once: true });
-          } else {
-            const script = document.createElement('script');
-            script.src = 'https://accounts.google.com/gsi/client';
-            script.async = true;
-            script.defer = true;
-            script.onload = renderGsi;
-            document.head.appendChild(script);
-          }
-        }
       })
       .catch(() => {
         if (active) setConfigLoading(false);
@@ -171,22 +90,99 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     return () => {
       active = false;
     };
-  }, [open]);
+  }, []);
+
+  // Render the Google Identity Services button AFTER modal & gsiBtnRef are mounted
+  useEffect(() => {
+    if (!open || configLoading || !googleClientId) return;
+    let cancelled = false;
+    let pollTimer: number | null = null;
+
+    const tryRender = (): boolean => {
+      if (cancelled || !gsiBtnRef.current || !window.google?.accounts?.id) {
+        return false;
+      }
+      gsiBtnRef.current.innerHTML = '';
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: (response) => {
+          if (response.credential) {
+            handleGoogleTokenRef.current(response.credential);
+          }
+        },
+      });
+      window.google.accounts.id.renderButton(gsiBtnRef.current, {
+        theme: 'filled_black',
+        size: 'large',
+        shape: 'rectangular',
+        width: 400,
+        text: authMode === 'register' ? 'signup_with' : 'continue_with',
+      });
+      setGsiReady(true);
+      return true;
+    };
+
+    if (!tryRender()) {
+      setGsiReady(false);
+      let attempts = 0;
+      pollTimer = window.setInterval(() => {
+        attempts += 1;
+        if (tryRender() || attempts >= 50) {
+          if (pollTimer !== null) window.clearInterval(pollTimer);
+        }
+      }, 100);
+    }
+
+    return () => {
+      cancelled = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+    };
+  }, [open, configLoading, googleClientId, authMode]);
 
   if (!open) return null;
 
-  const handleCustomSubmit = (e: React.FormEvent) => {
+  const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customEmail.trim()) {
-      setError('Masukkan alamat Gmail Anda.');
+    setError(null);
+
+    if (authMode === 'register') {
+      if (password.length < 6) {
+        setError('Password minimal 6 karakter.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Konfirmasi password tidak cocok.');
+        return;
+      }
+      setLoading(true);
+      try {
+        const res = await api.emailRegister({
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          phoneWa: phoneWa.trim() || undefined,
+        });
+        completeAuth(res.token, res.user);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Pendaftaran akun gagal.');
+      } finally {
+        setLoading(false);
+      }
       return;
     }
-    handleLogin({
-      email: customEmail.trim(),
-      name: customName.trim() || undefined,
-      phoneWa: customWa.trim() || undefined,
-      roleOverride: 'player',
-    });
+
+    setLoading(true);
+    try {
+      const res = await api.emailLogin({
+        email: email.trim(),
+        password,
+      });
+      completeAuth(res.token, res.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login gagal. Periksa email & password.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -196,7 +192,8 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       aria-modal="true"
       aria-labelledby="google-auth-title"
     >
-      <div className="w-full max-w-md border-2 border-[#212120] bg-white shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto border-2 border-[#212120] bg-white shadow-2xl">
+        {/* Header */}
         <div className="flex items-start justify-between gap-4 bg-[#212120] px-6 py-5 text-white">
           <div>
             <span className="font-display inline-block bg-[#E0FF4F] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-[#212120]">
@@ -206,11 +203,11 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               id="google-auth-title"
               className="font-display mt-2 text-lg font-extrabold uppercase tracking-tight text-white"
             >
-              Masuk ke SmashCourt
+              {authMode === 'login' ? 'Masuk ke SmashCourt' : 'Daftar Akun Baru'}
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#C5C5C4]">
               {promptReason ||
-                'Satu akun Google untuk booking cepat, riwayat bermain lintas GOR, dompet voucher, dan stamp loyalitas.'}
+                'Satu akun untuk booking lapangan real-time, riwayat main, dan promo GOR.'}
             </p>
           </div>
           <button
@@ -223,116 +220,171 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
           </button>
         </div>
 
+        {/* Mode Tabs: Masuk / Daftar */}
+        <div className="grid grid-cols-2 border-b border-[#212120]/15 bg-[#EFF0EC]">
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('login');
+              setError(null);
+            }}
+            className={`font-display py-3 text-xs font-black uppercase tracking-wider transition-colors ${
+              authMode === 'login'
+                ? 'border-b-2 border-[#212120] bg-white text-[#212120]'
+                : 'text-[#4F4F4E] hover:text-[#212120]'
+            }`}
+          >
+            Masuk (Login)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('register');
+              setError(null);
+            }}
+            className={`font-display py-3 text-xs font-black uppercase tracking-wider transition-colors ${
+              authMode === 'register'
+                ? 'border-b-2 border-[#212120] bg-white text-[#212120]'
+                : 'text-[#4F4F4E] hover:text-[#212120]'
+            }`}
+          >
+            Daftar (Register)
+          </button>
+        </div>
+
         <div className="p-6">
           {error && (
-            <div className="mb-4 border-l-4 border-[#BC2D3B] bg-red-50 px-3.5 py-2.5 text-sm font-medium text-[#BC2D3B]">
+            <div className="mb-4 border-l-4 border-[#BC2D3B] bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#BC2D3B]">
               {error}
             </div>
           )}
 
-          {configLoading ? (
-            <div className="flex h-24 items-center justify-center border border-[#212120]/15 bg-[#FAFAFA] text-xs font-semibold text-[#4F4F4E]">
-              Memuat layanan autentikasi Google...
-            </div>
-          ) : googleClientId ? (
-            /* PRODUCTION GOOGLE SIGN-IN VIEW */
-            <div className="space-y-5">
-              <div className="flex flex-col items-center border border-[#212120]/15 bg-[#FAFAFA] px-4 py-6">
+          {/* Option 1: Official Google Sign-In (Gmail) */}
+          {googleClientId && (
+            <div className="mb-5">
+              <div className="flex flex-col items-center border border-[#212120]/15 bg-[#FAFAFA] px-3 py-4">
                 <div ref={gsiBtnRef} className="min-h-[44px]" />
-                {loading && (
-                  <p className="mt-3 text-xs font-semibold text-[#00434A]">
-                    Memverifikasi sesi Google Anda...
+                {!gsiReady && (
+                  <p className="mt-2 text-xs text-[#4F4F4E]">
+                    Menyiapkan tombol Google Sign-In...
                   </p>
                 )}
               </div>
 
-              <div className="space-y-2 border-t border-[#212120]/15 pt-4 text-xs text-[#4F4F4E]">
-                <div className="flex items-center gap-2 font-semibold text-[#212120]">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#00434A]" />
-                  <span>Satu Pintu Login untuk Semua Peran (RBAC)</span>
-                </div>
-                <p>
-                  Hak akses <strong>Pemain</strong>, <strong>Kasir</strong>, <strong>Owner GOR</strong>, maupun <strong>Super Admin</strong> dideteksi otomatis dari alamat Gmail yang terdaftar.
-                </p>
+              <div className="relative my-5 flex items-center justify-center">
+                <div className="w-full border-t border-[#212120]/15" />
+                <span className="absolute bg-white px-3 text-[10px] font-bold uppercase tracking-widest text-[#4F4F4E]">
+                  Atau Email &amp; Password
+                </span>
               </div>
             </div>
-          ) : (
-            /* LOCAL DEMO FALLBACK (only shown when GOOGLE_CLIENT_ID is empty) */
-            <>
+          )}
+
+          {/* Option 2: Manual Email & Password Form */}
+          <form onSubmit={handleManualSubmit} className="space-y-3.5">
+            {authMode === 'register' && (
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Nama Lengkap</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: Budi Santoso"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="mt-1 w-full border border-[#212120]/25 px-3.5 py-2.5 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">
+                    No. WhatsApp <span className="font-normal text-[#4F4F4E]">(Opsional)</span>
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="0812xxxxxxxx"
+                    value={phoneWa}
+                    onChange={(e) => setPhoneWa(e.target.value)}
+                    className="mt-1 w-full border border-[#212120]/25 px-3.5 py-2.5 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="text-xs font-bold text-[#212120]">Alamat Email</label>
+              <input
+                type="email"
+                required
+                placeholder="nama@email.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="mt-1 w-full border border-[#212120]/25 px-3.5 py-2.5 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
+              />
+            </div>
+
+            <div
+              className={
+                authMode === 'register'
+                  ? 'grid grid-cols-1 gap-3.5 sm:grid-cols-2'
+                  : 'space-y-3.5'
+              }
+            >
               <div>
-                <p className="text-xs font-semibold text-[#4F4F4E]">
-                  Mode Demo Lokal — Pilih Akun (1-Klik)
-                </p>
-                <div className="mt-2 divide-y divide-slate-100 border border-[#212120]/15">
-                  {QUICK_ACCOUNTS.map((acc) => (
-                    <button
-                      key={acc.email}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => handleLogin(acc)}
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FAFAFA] disabled:opacity-50"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-[#212120]">
-                          {acc.label}
-                        </div>
-                        <div className="truncate text-xs text-[#4F4F4E]">
-                          {acc.sub}
-                        </div>
-                      </div>
-                      <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
-                  ))}
+                <label className="text-xs font-bold text-[#212120]">Password</label>
+                <div className="relative mt-1">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    placeholder="Minimal 6 karakter"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full border border-[#212120]/25 py-2.5 pr-10 pl-3.5 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute top-2.5 right-2.5 p-1 text-[#4F4F4E] hover:text-[#212120]"
+                    aria-label="Tampilkan/Sembunyikan password"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
               </div>
 
-              <form
-                onSubmit={handleCustomSubmit}
-                className="mt-5 border-t border-[#212120]/15 pt-4"
-              >
-                <p className="text-xs font-semibold text-[#4F4F4E]">
-                  Atau Daftar / Masuk dengan Gmail Lain
-                </p>
-                <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {authMode === 'register' && (
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Konfirmasi Password</label>
                   <input
-                    type="email"
+                    type={showPassword ? 'text' : 'password'}
                     required
-                    placeholder="nama@gmail.com"
-                    value={customEmail}
-                    onChange={(e) => setCustomEmail(e.target.value)}
-                    className="border border-[#212120]/25 px-3 py-2 text-sm text-[#212120] focus:border-[#212120] focus:outline-none sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Nama Lengkap"
-                    value={customName}
-                    onChange={(e) => setCustomName(e.target.value)}
-                    className="border border-[#212120]/25 px-3 py-2 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
-                  />
-                  <input
-                    type="tel"
-                    placeholder="No. WhatsApp (08...)"
-                    value={customWa}
-                    onChange={(e) => setCustomWa(e.target.value)}
-                    className="border border-[#212120]/25 px-3 py-2 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
+                    minLength={6}
+                    placeholder="Ulangi password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="mt-1 w-full border border-[#212120]/25 px-3.5 py-2.5 text-sm text-[#212120] focus:border-[#212120] focus:outline-none"
                   />
                 </div>
-                <div className="mt-3 flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-1.5 text-xs text-[#4F4F4E]">
-                    <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                    No. WA menautkan riwayat walk-in
-                  </span>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="shrink-0 whitespace-nowrap bg-[#212120] px-4 py-2 text-sm font-semibold text-[#E0FF4F] transition-opacity hover:opacity-90 disabled:opacity-50"
-                  >
-                    {loading ? 'Memproses...' : 'Masuk Gmail'}
-                  </button>
-                </div>
-              </form>
-            </>
-          )}
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="font-display mt-2 w-full bg-[#212120] py-3 text-xs font-black uppercase tracking-wider text-[#E0FF4F] transition-colors hover:bg-[#00434A] disabled:opacity-50"
+            >
+              {loading
+                ? 'Memproses...'
+                : authMode === 'login'
+                ? 'Masuk dengan Email'
+                : 'Daftar Akun Sekarang'}
+            </button>
+          </form>
+
+          <div className="mt-5 flex items-center gap-2 border-t border-[#212120]/15 pt-4 text-xs text-[#4F4F4E]">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#00434A]" />
+            <span>Sesi login terenkripsi dan aman.</span>
+          </div>
         </div>
       </div>
     </div>

@@ -7,7 +7,7 @@ import { GorOwnerLanding } from './components/GorOwnerLanding';
 import { OwnerAdminConsole } from './components/OwnerAdminConsole';
 import { PlayerPortal } from './components/PlayerPortal';
 import { PublicGorLanding } from './components/PublicGorLanding';
-import { setAuthToken } from './lib/api';
+import { api, setAuthToken } from './lib/api';
 import type { Player } from './types';
 
 export type ActiveSection =
@@ -107,6 +107,36 @@ export default function App() {
   const [authReason, setAuthReason] = useState<string | undefined>(undefined);
   const [authCallback, setAuthCallback] = useState<((u: Player) => void) | null>(null);
   const [playerRefreshTick, setPlayerRefreshTick] = useState(0);
+
+  // Restore persistent HttpOnly session cookie on page reload
+  useEffect(() => {
+    api
+      .getMe()
+      .then((res) => {
+        if (res.token) {
+          setAuthToken(res.token);
+        }
+        setCurrentUser(res.user);
+        if (res.user.tenantId) {
+          setSelectedTenantId(res.user.tenantId);
+        }
+      })
+      .catch(() => {
+        // Not logged in yet — stay in public guest state
+      });
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // ignore
+    }
+    setAuthToken(null);
+    setCurrentUser(null);
+    setMobileMenuOpen(false);
+    handleNavigate('landing');
+  };
 
   useEffect(() => {
     const onPopState = () => {
@@ -342,22 +372,32 @@ export default function App() {
             </div>
 
             {currentUser ? (
-              <button
-                type="button"
-                onClick={() => openAuthModal('Ganti akun Google atau keluar sesi.')}
-                className="font-display inline-flex max-w-[230px] items-center gap-2 rounded-full bg-[#212120] py-1.5 pr-1.5 pl-4 text-[11px] font-bold uppercase tracking-wide text-white transition-colors hover:bg-[#00434A]"
-                title={`${currentUser.email} (${currentUser.role})`}
-              >
-                {roleBadgeLabel && (
-                  <span className="bg-[#E0FF4F] px-1.5 py-0.5 text-[9px] font-black text-[#212120]">
-                    {roleBadgeLabel}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('Ganti akun Google atau periksa sesi.')}
+                  className="font-display inline-flex max-w-[230px] items-center gap-2 rounded-full bg-[#212120] py-1.5 pr-1.5 pl-4 text-[11px] font-bold uppercase tracking-wide text-white transition-colors hover:bg-[#00434A]"
+                  title={`${currentUser.email} (${currentUser.role})`}
+                >
+                  {roleBadgeLabel && (
+                    <span className="bg-[#E0FF4F] px-1.5 py-0.5 text-[9px] font-black text-[#212120]">
+                      {roleBadgeLabel}
+                    </span>
+                  )}
+                  <span className="truncate">{currentUser.name}</span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#E0FF4F] text-[#212120]">
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   </span>
-                )}
-                <span className="truncate">{currentUser.name}</span>
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#E0FF4F] text-[#212120]">
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </span>
-              </button>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="hidden border border-[#212120]/25 bg-white px-3 py-2 text-xs font-bold text-[#BC2D3B] transition-colors hover:bg-red-50 sm:inline-flex"
+                  title="Keluar dari sesi"
+                >
+                  Keluar
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -424,11 +464,7 @@ export default function App() {
               {currentUser && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setAuthToken(null);
-                    setCurrentUser(null);
-                    setMobileMenuOpen(false);
-                  }}
+                  onClick={handleLogout}
                   className="mt-2 border-t border-[#212120]/15 px-4 pt-3 text-left text-xs font-bold text-[#BC2D3B]"
                 >
                   Keluar ({currentUser.email})
@@ -456,12 +492,18 @@ export default function App() {
         {section === 'for-owners' && (
           <GorOwnerLanding
             onSelectTenantWorkspace={handleSelectTenantWorkspace}
+            onOwnerRegistered={(tenantId, user) => {
+              setCurrentUser(user);
+              setSelectedTenantId(tenantId);
+              handleNavigate('owner');
+            }}
             onNavigateSection={handleNavigate}
           />
         )}
 
         {section === 'cashier' && (
           <CashierMatrixWorkspace
+            currentUser={currentUser}
             selectedTenantId={selectedTenantId}
             onSelectTenantId={setSelectedTenantId}
             onOpenCourtScreen={handleOpenCourtScreen}
@@ -480,6 +522,7 @@ export default function App() {
 
         {section === 'screen' && (
           <CourtTvScreen
+            currentUser={currentUser}
             initialSlug={tvTarget.slug}
             initialCourtCode={tvTarget.courtCode}
             initialToken={tvTarget.token}

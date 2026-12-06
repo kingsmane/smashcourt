@@ -8,8 +8,10 @@ import {
   Wifi,
 } from 'lucide-react';
 import { api, floorTypeLabel, formatHourRange } from '../lib/api';
+import type { Player } from '../types';
 
 interface CourtTvScreenProps {
+  currentUser?: Player | null;
   initialSlug?: string;
   initialCourtCode?: string;
   initialToken?: string;
@@ -54,6 +56,7 @@ function playGentleChime(type: 'warning' | 'over') {
 }
 
 export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
+  currentUser,
   initialSlug = 'gor-smash-senayan',
   initialCourtCode = 'L1',
   initialToken = 'tv-senayan-l1-98f2a',
@@ -84,37 +87,56 @@ export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
   const secondsSinceLastAdRef = useRef(0);
   const adElapsedRef = useRef(0);
 
-  // Discover available courts & device tokens for easy switching
+  // Discover available courts & device tokens (scoped to Owner/Cashier's own GOR when logged in)
   useEffect(() => {
     const loadChoices = async () => {
+      const isTenantScoped =
+        (currentUser?.role === 'owner' || currentUser?.role === 'cashier') &&
+        Boolean(currentUser.tenantId);
+
       const pub = await api.getPublicTenants({});
+      const targetTenants = isTenantScoped
+        ? pub.tenants.filter((c) => c.tenant.id === currentUser!.tenantId)
+        : pub.tenants;
+
       const items: Array<{
         label: string;
         slug: string;
         courtCode: string;
         token: string;
       }> = [];
-      for (const card of pub.tenants) {
-        const ws = await api.getTenantWorkspace(
-          card.tenant.id,
-          new Date().toISOString().slice(0, 10)
-        );
-        for (const c of ws.courts.filter((ct) => ct.status === 'active')) {
-          const scr = ws.screens.find((s) => s.courtId === c.id);
-          if (scr) {
-            items.push({
-              label: `${card.tenant.name} — ${c.name}`,
-              slug: card.tenant.slug,
-              courtCode: c.code,
-              token: scr.deviceToken,
-            });
+      for (const card of targetTenants) {
+        try {
+          const ws = await api.getTenantWorkspace(
+            card.tenant.id,
+            new Date().toISOString().slice(0, 10)
+          );
+          for (const c of ws.courts.filter((ct) => ct.status === 'active')) {
+            const scr = ws.screens.find((s) => s.courtId === c.id);
+            if (scr) {
+              items.push({
+                label: `${card.tenant.name} — ${c.name}`,
+                slug: card.tenant.slug,
+                courtCode: c.code,
+                token: scr.deviceToken,
+              });
+            }
           }
+        } catch {
+          // Skip unauthorized tenants
         }
       }
       setAvailableScreens(items);
+
+      // If logged in as Owner/Cashier, auto-switch TV screen to their own GOR's court
+      if (isTenantScoped && items.length > 0 && !items.some((i) => i.slug === slug)) {
+        setSlug(items[0].slug);
+        setCourtCode(items[0].courtCode);
+        setToken(items[0].token);
+      }
     };
     loadChoices().catch(() => {});
-  }, []);
+  }, [currentUser?.id, currentUser?.role, currentUser?.tenantId]);
 
   useEffect(() => {
     setSlug(initialSlug);

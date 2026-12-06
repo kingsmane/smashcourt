@@ -9,6 +9,7 @@ import type {
   PricingRule,
   PublicTenantCard,
   StaffMember,
+  StockMovement,
   SubscriptionPlan,
   Tenant,
   TenantAd,
@@ -50,7 +51,7 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
     headers['X-Staff-Role'] = activeStaffRole;
   }
 
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { credentials: 'include', ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || `Permintaan gagal (${res.status})`) as Error & {
@@ -72,6 +73,11 @@ export const api = {
       storageMode: 'neon_postgres' | 'memory_fallback';
     }>('/api/config/public'),
 
+  getMe: () => apiFetch<{ user: Player; token?: string }>('/api/auth/me'),
+
+  logout: () =>
+    apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
   googleLogin: (payload: {
     idToken?: string;
     email?: string;
@@ -81,6 +87,23 @@ export const api = {
     tenantId?: string;
   }) =>
     apiFetch<{ token: string; user: Player }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  emailLogin: (payload: { email: string; password: string }) =>
+    apiFetch<{ token: string; user: Player }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  emailRegister: (payload: {
+    name: string;
+    email: string;
+    password: string;
+    phoneWa?: string;
+  }) =>
+    apiFetch<{ token: string; user: Player }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -271,15 +294,33 @@ export const api = {
       date: string;
       courts: Court[];
       bookings: Booking[];
+      courtUsageHistory: Array<{
+        id: string;
+        courtId: string;
+        courtName: string;
+        date: string;
+        startHour: number;
+        endHour: number;
+        customerName: string;
+        customerPhone: string;
+        bookingType: string;
+        baseAmount: number;
+        posAmount: number;
+        totalAmount: number;
+        paidAmount: number;
+        status: string;
+      }>;
       pendingConfirmations: Booking[];
       posItems: Array<{
         id: string;
         name: string;
         category: string;
         unit: string;
+        buyPrice?: number;
         price: number;
         stock: number;
       }>;
+      stockMovements: StockMovement[];
       pricingRules: Array<{
         id: string;
         floorType: string;
@@ -503,8 +544,9 @@ export const api = {
     tenantId: string,
     payload: {
       name: string;
-      category: 'shuttlecock' | 'minuman' | 'sewa' | 'servis';
+      category: string;
       unit: string;
+      buyPrice: number;
       price: number;
       stock: number;
     }
@@ -517,11 +559,84 @@ export const api = {
   updatePosItem: (
     tenantId: string,
     itemId: string,
-    payload: { price?: number; addStock?: number; stock?: number }
+    payload: {
+      name?: string;
+      category?: string;
+      unit?: string;
+      buyPrice?: number;
+      price?: number;
+      addStock?: number;
+      stock?: number;
+      note?: string;
+    }
   ) =>
     apiFetch<{ item: PosItem }>(`/api/tenants/${tenantId}/pos-items/${itemId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    }),
+
+  getTenantReports: (tenantId: string) =>
+    apiFetch<{
+      generatedAt: string;
+      period: { today: string; weekAgo: string; monthPrefix: string };
+      summary: {
+        today: {
+          bookingCount: number;
+          courtRevenue: number;
+          posRevenue: number;
+          posCost: number;
+          posProfit: number;
+          totalRevenue: number;
+        };
+        week: {
+          bookingCount: number;
+          courtRevenue: number;
+          posRevenue: number;
+          posCost: number;
+          posProfit: number;
+          totalRevenue: number;
+        };
+        month: {
+          bookingCount: number;
+          courtRevenue: number;
+          posRevenue: number;
+          posCost: number;
+          posProfit: number;
+          totalRevenue: number;
+        };
+        allTime: {
+          bookingCount: number;
+          courtRevenue: number;
+          posRevenue: number;
+          posCost: number;
+          posProfit: number;
+          totalRevenue: number;
+        };
+      };
+      dailyBreakdown: Array<{
+        date: string;
+        bookingCount: number;
+        courtRevenue: number;
+        posRevenue: number;
+        posCost: number;
+        posProfit: number;
+        totalRevenue: number;
+      }>;
+      paymentBreakdown: Array<{ method: string; count: number; amount: number }>;
+      posSummary: {
+        totalStockIn: number;
+        totalStockOut: number;
+        totalPosRevenue: number;
+        totalPosCost: number;
+        totalPosProfit: number;
+        lowStockItems: Array<{ id: string; name: string; stock: number; unit: string }>;
+      };
+      stockMovements: StockMovement[];
+    }>(`/api/tenants/${tenantId}/reports`),
+
+  deletePosItem: (tenantId: string, itemId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/tenants/${tenantId}/pos-items/${itemId}`, {
+      method: 'DELETE',
     }),
 
   addStaffMember: (
@@ -530,6 +645,16 @@ export const api = {
   ) =>
     apiFetch<{ staff: StaffMember }>(`/api/tenants/${tenantId}/staff`, {
       method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateStaffMember: (
+    tenantId: string,
+    staffId: string,
+    payload: { name?: string; email?: string; role?: 'owner' | 'cashier'; shift?: string }
+  ) =>
+    apiFetch<{ staff: StaffMember }>(`/api/tenants/${tenantId}/staff/${staffId}`, {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     }),
 
@@ -577,10 +702,13 @@ export const api = {
     whatsappNumber: string;
     planId: string;
   }) =>
-    apiFetch<{ tenant: Tenant; ownerEmail?: string }>('/api/tenants/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    apiFetch<{ tenant: Tenant; ownerEmail?: string; user?: Player; token?: string }>(
+      '/api/tenants/register',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 
   getCourtScreenData: (slug: string, courtCode: string, token: string) =>
     apiFetch<{
@@ -613,14 +741,52 @@ export const api = {
         plan: SubscriptionPlan;
         courtsCount: number;
         bookingsCount: number;
+        staffCount: number;
+        ownerEmail: string | null;
         paymentSettings: TenantPaymentSettings;
       }>;
       plans: SubscriptionPlan[];
+      users: Array<
+        Player & {
+          tenantName: string | null;
+          bookingsCount: number;
+          bookedTenantIds: string[];
+        }
+      >;
+      payments: Array<{
+        id: string;
+        tenantId: string;
+        tenantName: string;
+        bookingId: string;
+        customerName: string;
+        method: string;
+        amount: number;
+        convenienceFee: number;
+        status: string;
+        pgRefId: string | null;
+        verifiedBy: string | null;
+        paidAt: string;
+      }>;
+      payouts: Array<TenantPayout & { tenantName: string }>;
+      activationHistory: Array<{
+        id: string;
+        tenantId: string;
+        tenantName: string;
+        actorName: string;
+        actorRole: string;
+        action: string;
+        detail: string;
+        createdAt: string;
+      }>;
       stats: {
         totalTenants: number;
+        activeTenants: number;
+        totalUsers: number;
         totalPlayers: number;
         mrr: number;
         totalPgGmv: number;
+        totalPlatformFee: number;
+        totalPayouts: number;
         pendingKycCount: number;
       };
     }>('/api/super-admin/overview'),
@@ -630,6 +796,55 @@ export const api = {
       `/api/super-admin/tenants/${tenantId}/verify-kyc`,
       { method: 'POST', body: JSON.stringify({ approve }) }
     ),
+
+  superAdminUpdateTenant: (
+    tenantId: string,
+    payload: {
+      isActive?: boolean;
+      subscriptionPlanId?: 'starter' | 'growth' | 'pro';
+      subscriptionExpiresAt?: string;
+    }
+  ) =>
+    apiFetch<{ tenant: Tenant }>(`/api/super-admin/tenants/${tenantId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  superAdminCreateUser: (payload: {
+    name: string;
+    email: string;
+    phoneWa?: string;
+    password?: string;
+    role: UserRole;
+    tenantId?: string | null;
+  }) =>
+    apiFetch<{ user: Player }>('/api/super-admin/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  superAdminDeleteUser: (userId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/super-admin/users/${userId}`, {
+      method: 'DELETE',
+    }),
+
+  superAdminUpdateUserRole: (
+    userId: string,
+    payload: { role: UserRole; tenantId?: string | null }
+  ) =>
+    apiFetch<{ user: Player }>(`/api/super-admin/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  superAdminUpdatePayoutStatus: (
+    payoutId: string,
+    status: 'processing' | 'completed'
+  ) =>
+    apiFetch<{ payout: TenantPayout }>(`/api/super-admin/payouts/${payoutId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
 };
 
 export function formatRp(amount: number): string {

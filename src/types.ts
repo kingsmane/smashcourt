@@ -76,6 +76,7 @@ export interface Player {
   avatarUrl: string;
   role: UserRole;
   tenantId: string | null;
+  passwordHash?: string | null;
   createdAt: string;
 }
 
@@ -181,10 +182,25 @@ export interface PosItem {
   id: string;
   tenantId: string;
   name: string;
-  category: 'shuttlecock' | 'minuman' | 'sewa' | 'servis';
+  category: string;
   unit: string;
-  price: number;
+  buyPrice?: number; // Harga Beli / Modal (HPP)
+  price: number; // Harga Jual
   stock: number;
+}
+
+export interface StockMovement {
+  id: string;
+  tenantId: string;
+  itemId: string;
+  itemName: string;
+  type: 'in' | 'out';
+  qty: number;
+  buyPrice: number;
+  sellPrice: number;
+  note: string;
+  actorName: string;
+  createdAt: string;
 }
 
 export interface CourtScreenConfig {

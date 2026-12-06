@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Check, X } from 'lucide-react';
-import { api, formatRp } from '../lib/api';
-import type { SubscriptionPlan } from '../types';
+import { api, formatRp, setAuthToken } from '../lib/api';
+import type { Player, SubscriptionPlan } from '../types';
 
 interface GorOwnerLandingProps {
   onSelectTenantWorkspace: (tenantId: string) => void;
+  onOwnerRegistered?: (tenantId: string, user: Player) => void;
   onNavigateSection: (section: 'landing' | 'for-owners' | 'cashier' | 'player' | 'screen' | 'owner') => void;
 }
 
 export const GorOwnerLanding: React.FC<GorOwnerLandingProps> = ({
   onSelectTenantWorkspace,
+  onOwnerRegistered,
   onNavigateSection,
 }) => {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
@@ -42,7 +44,14 @@ export const GorOwnerLanding: React.FC<GorOwnerLandingProps> = ({
     try {
       const res = await api.registerTenant(regForm);
       setRegisterOpen(false);
-      onSelectTenantWorkspace(res.tenant.id);
+      if (res.token) {
+        setAuthToken(res.token);
+      }
+      if (res.user && onOwnerRegistered) {
+        onOwnerRegistered(res.tenant.id, res.user);
+      } else {
+        onSelectTenantWorkspace(res.tenant.id);
+      }
     } catch (err) {
       setRegError((err as Error).message);
     } finally {

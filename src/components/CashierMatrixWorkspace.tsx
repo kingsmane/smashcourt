@@ -15,9 +15,11 @@ import {
   formatHourRange,
   formatRp,
 } from '../lib/api';
-import type { Booking, BookingType, Court, PriceQuote } from '../types';
+import { ConfirmDialog, type ConfirmDialogState } from './ConfirmDialog';
+import type { Booking, BookingType, Court, Player, PriceQuote } from '../types';
 
 interface CashierMatrixWorkspaceProps {
+  currentUser?: Player | null;
   selectedTenantId: string;
   onSelectTenantId: (id: string) => void;
   onOpenCourtScreen: (slug: string, courtCode: string, token: string) => void;
@@ -32,11 +34,16 @@ function todayIso(): string {
 }
 
 export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
+  currentUser,
   selectedTenantId,
   onSelectTenantId,
   onOpenCourtScreen,
   onOpenOwnerUpgrade,
 }) => {
+  const isTenantLocked =
+    (currentUser?.role === 'owner' || currentUser?.role === 'cashier') &&
+    Boolean(currentUser.tenantId);
+  const effectiveTenantId = isTenantLocked ? currentUser!.tenantId! : selectedTenantId;
   const [tenantList, setTenantList] = useState<Array<{ id: string; name: string; planName: string }>>([]);
   const [date, setDate] = useState(todayIso());
   const [workspace, setWorkspace] = useState<Awaited<
@@ -99,6 +106,24 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
     startHour: 19,
   });
 
+  const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const askConfirm = (opts: Omit<ConfirmDialogState, 'open'>) => {
+    setConfirmState({ open: true, ...opts });
+  };
+
+  const runConfirm = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmBusy(false);
+      setConfirmState(null);
+    }
+  };
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
@@ -109,14 +134,15 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
     try {
       const [pubRes, wsRes] = await Promise.all([
         api.getPublicTenants({}),
-        api.getTenantWorkspace(selectedTenantId, date),
+        api.getTenantWorkspace(effectiveTenantId, date),
       ]);
+      const mapped = pubRes.tenants.map((t) => ({
+        id: t.tenant.id,
+        name: t.tenant.name,
+        planName: t.planName,
+      }));
       setTenantList(
-        pubRes.tenants.map((t) => ({
-          id: t.tenant.id,
-          name: t.tenant.name,
-          planName: t.planName,
-        }))
+        isTenantLocked ? mapped.filter((t) => t.id === effectiveTenantId) : mapped
       );
       setWorkspace(wsRes);
     } finally {
@@ -126,7 +152,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
   useEffect(() => {
     loadWorkspace();
-  }, [selectedTenantId, date]);
+  }, [effectiveTenantId, date, currentUser?.id]);
 
   useEffect(() => {
     if (!bookingModal || !workspace) {
@@ -300,16 +326,27 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
     }
   };
 
-  const handleCancelBooking = async (reason: string) => {
+  const handleCancelBooking = (reason: string) => {
     if (!workspace || !activeBooking) return;
-    try {
-      await api.cancelBooking(workspace.tenant.id, activeBooking.id, reason);
-      setActiveBookingId(null);
-      await loadWorkspace();
-      showToast('Pesanan dibatalkan & slot kembali tersedia.');
-    } catch (err) {
-      showToast((err as Error).message);
-    }
+    askConfirm({
+      title: 'Konfirmasi Pembatalan Slot',
+      message: `Yakin ingin membatalkan pesanan atas nama ${activeBooking.customerName} (${formatHourRange(
+        activeBooking.startHour,
+        activeBooking.endHour
+      )})? Slot akan dibuka kembali untuk umum.`,
+      confirmLabel: 'Ya, Batalkan Slot',
+      variant: 'danger',
+      onConfirm: async () => {
+        try {
+          await api.cancelBooking(workspace.tenant.id, activeBooking.id, reason);
+          setActiveBookingId(null);
+          await loadWorkspace();
+          showToast('Pesanan dibatalkan & slot kembali tersedia.');
+        } catch (err) {
+          showToast((err as Error).message);
+        }
+      },
+    });
   };
 
   if (loading && !workspace) {
@@ -371,13 +408,14 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
           <div className="flex flex-wrap items-center gap-3">
             <select
-              value={selectedTenantId}
+              value={effectiveTenantId}
+              disabled={isTenantLocked}
               onChange={(e) => {
                 onSelectTenantId(e.target.value);
                 setActiveBookingId(null);
               }}
               aria-label="Pilih GOR Tenant"
-              className="border border-white/25 bg-[#282827] px-4 py-2.5 text-sm font-semibold text-white focus:border-[#E0FF4F] focus:outline-none"
+              className="border border-white/25 bg-[#282827] px-4 py-2.5 text-sm font-semibold text-white focus:border-[#E0FF4F] focus:outline-none disabled:opacity-80"
             >
               {tenantList.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -632,14 +670,94 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
         <div className="xl:col-span-4">
           <div className="rounded-none border border-[#212120]/15 bg-white p-5">
             {!activeBooking ? (
-              <div className="py-8 text-center">
-                <ShoppingBag className="mx-auto h-8 w-8 text-slate-300" />
-                <h2 className="mt-3 text-sm font-bold text-[#212120]">
-                  Open Bill & POS Kantin
-                </h2>
-                <p className="mt-1 text-xs text-[#4F4F4E]">
-                  Klik salah satu jadwal terisi di matriks untuk membuka nota aktif lapangan, tambah kok/minuman, verifikasi transfer, atau split bill.
-                </p>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-[#212120]/15 pb-3">
+                  <div className="flex items-center gap-2">
+                    <ShoppingBag className="h-5 w-5 text-[#212120]" />
+                    <h2 className="text-base font-bold text-[#212120]">
+                      POS Kantin &amp; Gabung Nota
+                    </h2>
+                  </div>
+                  <span className="bg-[#E0FF4F] px-2 py-0.5 text-[11px] font-bold text-[#212120]">
+                    Open Bill
+                  </span>
+                </div>
+
+                <div className="border-l-4 border-[#212120] bg-[#EFF0EC] p-3 text-xs text-[#212120]">
+                  <strong>Cara Gabung Pembayaran (Sewa + Kantin):</strong> Klik salah satu jadwal lapangan di matriks kiri (atau pilih sesi di bawah), lalu klik <strong>+ Tambah</strong> pada item kantin. Total sewa &amp; kantin otomatis tergabung dalam 1 nota pelunasan.
+                </div>
+
+                {/* Quick Pick Active Bookings Today */}
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
+                    Pilih Sesi Lapangan ({workspace.bookings.length} jadwal hari ini)
+                  </div>
+                  {workspace.bookings.length === 0 ? (
+                    <p className="mt-1.5 text-xs text-[#4F4F4E]">
+                      Belum ada jadwal hari ini. Klik kotak <strong>+</strong> pada matriks untuk membuat booking baru.
+                    </p>
+                  ) : (
+                    <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto">
+                      {workspace.bookings.map((b) => {
+                        const courtName =
+                          workspace.courts.find((c) => c.id === b.courtId)?.name || b.courtId;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => setActiveBookingId(b.id)}
+                            className="flex w-full items-center justify-between border border-[#212120]/20 bg-[#FAFAFA] px-3 py-2 text-left text-xs transition-colors hover:border-[#212120] hover:bg-[#E0FF4F]/30"
+                          >
+                            <div>
+                              <div className="font-bold text-[#212120]">
+                                {courtName} · {b.customerName}
+                              </div>
+                              <div className="text-[#4F4F4E]">
+                                {formatHourRange(b.startHour, b.endHour)} · Total{' '}
+                                {formatRp(b.totalAmount)}
+                              </div>
+                            </div>
+                            <span className="bg-[#212120] px-2 py-1 text-[10px] font-bold text-[#E0FF4F]">
+                              Buka Nota
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Always-Visible Katalog Kantin Preview */}
+                <div className="border-t border-[#212120]/15 pt-3">
+                  <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
+                    <span>Katalog POS Kantin ({workspace.posItems.length} item)</span>
+                  </div>
+                  {workspace.posItems.length === 0 ? (
+                    <div className="mt-2 border border-[#212120]/15 bg-[#FAFAFA] p-3 text-xs text-[#4F4F4E]">
+                      Belum ada produk kantin. Tambahkan produk di{' '}
+                      <strong>Dasbor Pemilik → Kantin (POS)</strong>.
+                    </div>
+                  ) : (
+                    <div className="mt-2 grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto">
+                      {workspace.posItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between border border-[#212120]/15 px-3 py-2 text-xs"
+                        >
+                          <div>
+                            <div className="font-semibold text-[#212120]">{item.name}</div>
+                            <div className="text-[#4F4F4E]">
+                              Stok: {item.stock} {item.unit}
+                            </div>
+                          </div>
+                          <span className="font-bold tabular-nums text-[#212120]">
+                            {formatRp(item.price)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-4">
@@ -1400,6 +1518,13 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
         </div>
       )}
       </div>
+
+      <ConfirmDialog
+        state={confirmState}
+        busy={confirmBusy}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={runConfirm}
+      />
     </div>
   );
 };

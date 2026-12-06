@@ -1,19 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   Building2,
   CheckCircle2,
   CreditCard,
+  Download,
   KeyRound,
   MonitorPlay,
   Plus,
+  QrCode,
   RefreshCw,
   ShieldCheck,
+  ShoppingBag,
   Tag,
   Users,
 } from 'lucide-react';
-import { api, floorTypeLabel, formatRp } from '../lib/api';
-import type { Player } from '../types';
+import { api, floorTypeLabel, formatHourRange, formatRp } from '../lib/api';
+import { ConfirmDialog, type ConfirmDialogState } from './ConfirmDialog';
+import type { Player, SubscriptionPlan } from '../types';
 
 interface OwnerAdminConsoleProps {
   currentUser?: Player | null;
@@ -23,8 +28,11 @@ interface OwnerAdminConsoleProps {
 }
 
 type ConsoleTab =
+  | 'profile'
   | 'courts'
-  | 'operations'
+  | 'pos'
+  | 'staff'
+  | 'reports'
   | 'payments'
   | 'ads'
   | 'crm_vouchers'
@@ -37,6 +45,22 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
   onOpenCourtScreen,
 }) => {
   const [tab, setTab] = useState<ConsoleTab>('courts');
+  const [saSubTab, setSaSubTab] = useState<
+    'tenants' | 'users' | 'payments' | 'history'
+  >('tenants');
+  const [saUserSearch, setSaUserSearch] = useState('');
+  const [saRoleFilter, setSaRoleFilter] = useState<string>('all');
+  const [saTenantFilter, setSaTenantFilter] = useState<string>('all');
+  const [saNewUserForm, setSaNewUserForm] = useState({
+    name: '',
+    email: '',
+    phoneWa: '',
+    password: '',
+    role: 'cashier' as 'player' | 'cashier' | 'owner' | 'super_admin',
+    tenantId: '',
+  });
+  const [saAddUserOpen, setSaAddUserOpen] = useState(false);
+  const [historyCourtFilter, setHistoryCourtFilter] = useState<string>('all');
   const [tenants, setTenants] = useState<Array<{ id: string; name: string; planName: string }>>([]);
   const [workspace, setWorkspace] = useState<Awaited<
     ReturnType<typeof api.getTenantWorkspace>
@@ -44,6 +68,27 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
   const [superOverview, setSuperOverview] = useState<Awaited<
     ReturnType<typeof api.getSuperAdminOverview>
   > | null>(null);
+  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [reportData, setReportData] = useState<Awaited<
+    ReturnType<typeof api.getTenantReports>
+  > | null>(null);
+  const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const askConfirm = (opts: Omit<ConfirmDialogState, 'open'>) => {
+    setConfirmState({ open: true, ...opts });
+  };
+
+  const runConfirm = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmBusy(false);
+      setConfirmState(null);
+    }
+  };
   const [message, setMessage] = useState<string | null>(null);
   const [limitAlert, setLimitAlert] = useState<string | null>(null);
 
@@ -100,11 +145,16 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
 
   const [posForm, setPosForm] = useState({
     name: '',
-    category: 'shuttlecock' as 'shuttlecock' | 'minuman' | 'sewa' | 'servis',
+    category: 'shuttlecock',
     unit: 'slop',
+    buyPrice: 90000,
     price: 115000,
     stock: 20,
   });
+  const [editingPosId, setEditingPosId] = useState<string | null>(null);
+  const [customPosCategories, setCustomPosCategories] = useState<string[]>([]);
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
 
   const [staffForm, setStaffForm] = useState({
     name: '',
@@ -112,47 +162,96 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     role: 'cashier' as 'owner' | 'cashier',
     shift: 'Shift Sore (15:00–23:00)',
   });
+  const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
 
   const flash = (msg: string) => {
     setMessage(msg);
     setTimeout(() => setMessage(null), 4000);
   };
 
+  const isSuperAdminOrDemo = !currentUser || currentUser.role === 'super_admin';
+  const isTenantLocked = currentUser?.role === 'owner' && Boolean(currentUser.tenantId);
+  const effectiveTenantId = isTenantLocked ? currentUser!.tenantId! : selectedTenantId;
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const loadAll = async () => {
+    setLoadError(null);
     const today = new Date().toISOString().slice(0, 10);
-    const [pubRes, wsRes, saRes] = await Promise.all([
-      api.getPublicTenants({}),
-      api.getTenantWorkspace(selectedTenantId, today),
-      api.getSuperAdminOverview(),
-    ]);
-    setTenants(
-      pubRes.tenants.map((t) => ({
+    try {
+      const [pubRes, wsRes, plansRes, repRes, saRes] = await Promise.all([
+        api.getPublicTenants({}),
+        api.getTenantWorkspace(effectiveTenantId, today),
+        api.getPlans(),
+        api.getTenantReports(effectiveTenantId).catch(() => null),
+        isSuperAdminOrDemo ? api.getSuperAdminOverview().catch(() => null) : Promise.resolve(null),
+      ]);
+      const allTenants = pubRes.tenants.map((t) => ({
         id: t.tenant.id,
         name: t.tenant.name,
         planName: t.planName,
-      }))
-    );
-    setWorkspace(wsRes);
-    setSuperOverview(saRes);
-    if (wsRes.paymentSettings.bankAccounts[0]) {
-      setBankForm(wsRes.paymentSettings.bankAccounts[0]);
+      }));
+      setTenants(
+        isTenantLocked
+          ? allTenants.filter((t) => t.id === effectiveTenantId)
+          : allTenants
+      );
+      setWorkspace(wsRes);
+      setPlans(plansRes.plans);
+      setReportData(repRes);
+      setSuperOverview(saRes);
+      if (wsRes.paymentSettings.bankAccounts[0]) {
+        setBankForm(wsRes.paymentSettings.bankAccounts[0]);
+      }
+      setProfileForm({
+        name: wsRes.tenant.name,
+        city: wsRes.tenant.city,
+        address: wsRes.tenant.address,
+        whatsappNumber: wsRes.tenant.whatsappNumber,
+        openHour: wsRes.tenant.openHour,
+        closeHour: wsRes.tenant.closeHour,
+        latitude: wsRes.tenant.latitude,
+        longitude: wsRes.tenant.longitude,
+      });
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Gagal memuat dasbor pemilik.');
     }
-    setProfileForm({
-      name: wsRes.tenant.name,
-      city: wsRes.tenant.city,
-      address: wsRes.tenant.address,
-      whatsappNumber: wsRes.tenant.whatsappNumber,
-      openHour: wsRes.tenant.openHour,
-      closeHour: wsRes.tenant.closeHour,
-      latitude: wsRes.tenant.latitude,
-      longitude: wsRes.tenant.longitude,
-    });
   };
+
+  useEffect(() => {
+    if (!isSuperAdminOrDemo && tab === 'super_admin') {
+      setTab('courts');
+    }
+  }, [isSuperAdminOrDemo, tab]);
 
   useEffect(() => {
     loadAll();
     setLimitAlert(null);
-  }, [selectedTenantId]);
+  }, [effectiveTenantId, currentUser?.id, currentUser?.role]);
+
+  const handleToggleCourtStatus = (
+    courtId: string,
+    status: 'active' | 'maintenance'
+  ) => {
+    if (!workspace) return;
+    askConfirm({
+      title: status === 'active' ? 'Aktifkan Lapangan' : 'Ubah ke Mode Perbaikan',
+      message:
+        status === 'active'
+          ? 'Lapangan ini akan kembali tampil dan dapat dipesan oleh pemain. Lanjutkan?'
+          : 'Lapangan ini akan ditandai sedang perbaikan dan tidak dapat dipesan sementara. Lanjutkan?',
+      confirmLabel: status === 'active' ? 'Ya, Aktifkan' : 'Ya, Set Perbaikan',
+      variant: status === 'maintenance' ? 'danger' : 'primary',
+      onConfirm: async () => {
+        await api.updateCourt(workspace.tenant.id, courtId, { status });
+        await loadAll();
+        flash(
+          status === 'active'
+            ? 'Lapangan diaktifkan kembali.'
+            : 'Status lapangan diubah ke Perbaikan.'
+        );
+      },
+    });
+  };
 
   const handleAddCourt = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,12 +275,20 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     }
   };
 
-  const handleUpgrade = async (planId: 'starter' | 'growth' | 'pro') => {
+  const handleUpgrade = (planId: 'starter' | 'growth' | 'pro') => {
     if (!workspace) return;
-    await api.upgradePlan(workspace.tenant.id, planId);
-    setLimitAlert(null);
-    await loadAll();
-    flash(`Paket langganan berhasil diperbarui ke ${planId.toUpperCase()} secara mandiri.`);
+    askConfirm({
+      title: `Konfirmasi Ubah Paket ke ${planId.toUpperCase()}`,
+      message: `Paket langganan ${workspace.tenant.name} akan diubah ke ${planId.toUpperCase()}. Lanjutkan?`,
+      confirmLabel: 'Ya, Ubah Paket',
+      variant: 'primary',
+      onConfirm: async () => {
+        await api.upgradePlan(workspace.tenant.id, planId);
+        setLimitAlert(null);
+        await loadAll();
+        flash(`Paket langganan berhasil diperbarui ke ${planId.toUpperCase()} secara mandiri.`);
+      },
+    });
   };
 
   const handleSaveBank = async (e: React.FormEvent) => {
@@ -254,14 +361,121 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     }
   };
 
-  const handleVerifyKyc = async (tenantId: string, approve: boolean) => {
-    await api.verifyTenantKyc(tenantId, approve);
-    await loadAll();
-    flash(
-      approve
-        ? 'KYC Sub-Account QRIS Dinamis disetujui.'
-        : 'Pengajuan KYC ditolak.'
-    );
+  const handleVerifyKyc = (tenantId: string, approve: boolean) => {
+    askConfirm({
+      title: approve ? 'Setujui Verifikasi KYC' : 'Tolak Verifikasi KYC',
+      message: approve
+        ? 'Sub-Account QRIS Dinamis untuk GOR ini akan langsung diaktifkan. Lanjutkan?'
+        : 'Pengajuan KYC akan ditolak dan GOR diminta mengunggah ulang dokumen. Lanjutkan?',
+      confirmLabel: approve ? 'Ya, Setujui KYC' : 'Ya, Tolak KYC',
+      variant: approve ? 'primary' : 'danger',
+      onConfirm: async () => {
+        await api.verifyTenantKyc(tenantId, approve);
+        await loadAll();
+        flash(
+          approve
+            ? 'KYC Sub-Account QRIS Dinamis disetujui.'
+            : 'Pengajuan KYC ditolak.'
+        );
+      },
+    });
+  };
+
+  const handleSaTenantUpdate = async (
+    tenantId: string,
+    payload: {
+      isActive?: boolean;
+      subscriptionPlanId?: 'starter' | 'growth' | 'pro';
+      subscriptionExpiresAt?: string;
+    },
+    successMsg: string
+  ) => {
+    try {
+      await api.superAdminUpdateTenant(tenantId, payload);
+      await loadAll();
+      flash(successMsg);
+    } catch (err) {
+      flash((err as Error).message);
+    }
+  };
+
+  const handleSaUserRoleChange = (
+    userId: string,
+    role: 'player' | 'cashier' | 'owner' | 'super_admin',
+    tenantId?: string | null
+  ) => {
+    askConfirm({
+      title: 'Konfirmasi Ubah Peran & Tenant',
+      message: `Ubah hak akses user ini menjadi ${role.toUpperCase()}?`,
+      confirmLabel: 'Ya, Ubah Peran',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await api.superAdminUpdateUserRole(userId, { role, tenantId });
+          await loadAll();
+          flash(`Role user berhasil diperbarui menjadi ${role.toUpperCase()}.`);
+        } catch (err) {
+          flash((err as Error).message);
+        }
+      },
+    });
+  };
+
+  const handleSaCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.superAdminCreateUser({
+        ...saNewUserForm,
+        tenantId:
+          saNewUserForm.role === 'owner' || saNewUserForm.role === 'cashier'
+            ? saNewUserForm.tenantId || superOverview?.tenantSummaries[0]?.tenant.id || null
+            : null,
+      });
+      setSaNewUserForm({
+        name: '',
+        email: '',
+        phoneWa: '',
+        password: '',
+        role: 'cashier',
+        tenantId: '',
+      });
+      setSaAddUserOpen(false);
+      await loadAll();
+      flash('User baru berhasil ditambahkan oleh Super Admin.');
+    } catch (err) {
+      flash((err as Error).message);
+    }
+  };
+
+  const handleSaDeleteUser = (userId: string, userName: string) => {
+    askConfirm({
+      title: 'Hapus Akun User',
+      message: `Yakin ingin menghapus permanen user "${userName}" dari platform?`,
+      confirmLabel: 'Ya, Hapus User',
+      variant: 'danger',
+      onConfirm: async () => {
+        try {
+          await api.superAdminDeleteUser(userId);
+          await loadAll();
+          flash(`User ${userName} berhasil dihapus.`);
+        } catch (err) {
+          flash((err as Error).message);
+        }
+      },
+    });
+  };
+
+  const handleSaPayoutStatus = async (
+    payoutId: string,
+    status: 'processing' | 'completed'
+  ) => {
+    try {
+      await api.superAdminUpdatePayoutStatus(payoutId, status);
+      await loadAll();
+      flash(`Status payout diperbarui menjadi ${status.toUpperCase()}.`);
+    } catch (err) {
+      flash((err as Error).message);
+    }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -317,19 +531,64 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     }
   };
 
-  const handleDeletePricingRule = async (ruleId: string) => {
+  const handleDeletePricingRule = (ruleId: string) => {
     if (!workspace) return;
-    await api.deletePricingRule(workspace.tenant.id, ruleId);
-    await loadAll();
-    flash('Aturan tarif dihapus.');
+    askConfirm({
+      title: 'Hapus Aturan Tarif',
+      message: 'Aturan tarif dinamis ini akan dihapus permanen. Yakin ingin melanjutkan?',
+      confirmLabel: 'Ya, Hapus Tarif',
+      variant: 'danger',
+      onConfirm: async () => {
+        await api.deletePricingRule(workspace.tenant.id, ruleId);
+        await loadAll();
+        flash('Aturan tarif dihapus.');
+      },
+    });
   };
 
   const handleAddPosItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!workspace) return;
+    if (editingPosId) {
+      askConfirm({
+        title: 'Simpan Perubahan Produk',
+        message: `Simpan perubahan data produk "${posForm.name}" (Harga Beli ${formatRp(
+          posForm.buyPrice
+        )} · Harga Jual ${formatRp(posForm.price)} · Stok ${posForm.stock})?`,
+        confirmLabel: 'Ya, Simpan',
+        variant: 'primary',
+        onConfirm: async () => {
+          try {
+            await api.updatePosItem(workspace.tenant.id, editingPosId, {
+              name: posForm.name,
+              category: posForm.category,
+              unit: posForm.unit,
+              buyPrice: Number(posForm.buyPrice) || 0,
+              price: Number(posForm.price),
+              stock: Number(posForm.stock),
+            });
+            setEditingPosId(null);
+            setPosForm({
+              name: '',
+              category: 'shuttlecock',
+              unit: 'slop',
+              buyPrice: 90000,
+              price: 115000,
+              stock: 20,
+            });
+            await loadAll();
+            flash('Produk kantin berhasil diperbarui.');
+          } catch (err) {
+            flash((err as Error).message);
+          }
+        },
+      });
+      return;
+    }
     try {
       await api.addPosItem(workspace.tenant.id, {
         ...posForm,
+        buyPrice: Number(posForm.buyPrice) || 0,
         price: Number(posForm.price),
         stock: Number(posForm.stock),
       });
@@ -341,17 +600,70 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     }
   };
 
-  const handleRestockPosItem = async (itemId: string, addStock: number) => {
+  const handleRestockPosItem = (itemId: string, addStock: number) => {
     if (!workspace) return;
-    await api.updatePosItem(workspace.tenant.id, itemId, { addStock });
-    await loadAll();
-    flash(`Stok kantin ditambah +${addStock}.`);
+    askConfirm({
+      title: 'Konfirmasi Barang Masuk (Restock)',
+      message: `Tambahkan +${addStock} stok masuk ke produk ini dan catat ke Kartu Stok POS?`,
+      confirmLabel: `Ya, Tambah +${addStock}`,
+      variant: 'primary',
+      onConfirm: async () => {
+        await api.updatePosItem(workspace.tenant.id, itemId, { addStock });
+        await loadAll();
+        flash(`Stok kantin ditambah +${addStock} & tercatat di kartu stok.`);
+      },
+    });
+  };
+
+  const handleDeletePosItem = (itemId: string) => {
+    if (!workspace) return;
+    askConfirm({
+      title: 'Hapus Produk Kantin',
+      message: 'Produk ini akan dihapus dari daftar POS Kantin. Yakin ingin menghapus?',
+      confirmLabel: 'Ya, Hapus Produk',
+      variant: 'danger',
+      onConfirm: async () => {
+        await api.deletePosItem(workspace.tenant.id, itemId);
+        await loadAll();
+        flash('Produk kantin berhasil dihapus.');
+      },
+    });
   };
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!workspace) return;
     setLimitAlert(null);
+    if (editingStaffId) {
+      askConfirm({
+        title: 'Simpan Perubahan Staf',
+        message: `Perbarui data staf "${staffForm.name}" (${staffForm.email} · ${staffForm.shift})?`,
+        confirmLabel: 'Ya, Simpan',
+        variant: 'primary',
+        onConfirm: async () => {
+          try {
+            await api.updateStaffMember(workspace.tenant.id, editingStaffId, {
+              name: staffForm.name,
+              email: staffForm.email,
+              role: staffForm.role,
+              shift: staffForm.shift,
+            });
+            setEditingStaffId(null);
+            setStaffForm({
+              name: '',
+              email: '',
+              role: 'cashier',
+              shift: 'Shift Sore (15:00–23:00)',
+            });
+            await loadAll();
+            flash('Data staf/kasir berhasil diperbarui.');
+          } catch (err) {
+            flash((err as Error).message);
+          }
+        },
+      });
+      return;
+    }
     try {
       await api.addStaffMember(workspace.tenant.id, staffForm);
       setStaffForm((prev) => ({ ...prev, name: '', email: '' }));
@@ -367,11 +679,96 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     }
   };
 
-  const handleRemoveStaff = async (staffId: string) => {
+  const handleRemoveStaff = (staffId: string) => {
     if (!workspace) return;
-    await api.removeStaffMember(workspace.tenant.id, staffId);
-    await loadAll();
-    flash('Akun staf dinonaktifkan.');
+    askConfirm({
+      title: 'Nonaktifkan Akun Staf',
+      message: 'Staf ini tidak akan bisa mengakses Kasir Lapangan lagi. Lanjutkan?',
+      confirmLabel: 'Ya, Nonaktifkan',
+      variant: 'danger',
+      onConfirm: async () => {
+        await api.removeStaffMember(workspace.tenant.id, staffId);
+        await loadAll();
+        flash('Akun staf dinonaktifkan.');
+      },
+    });
+  };
+
+  const handleExportReportCsv = () => {
+    if (!reportData || !workspace) return;
+    const header = 'Tanggal,Jumlah Sesi,Pendapatan Lapangan,Omzet POS Kantin,Modal HPP POS,Laba Kotor POS,Total Pendapatan';
+    const rows = reportData.dailyBreakdown.map(
+      (r) =>
+        `${r.date},${r.bookingCount},${r.courtRevenue},${r.posRevenue},${r.posCost},${r.posProfit},${r.totalRevenue}`
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan-${workspace.tenant.slug}-${reportData.period.today}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportReportExcel = () => {
+    if (!reportData || !workspace) return;
+    const esc = (v: string | number) =>
+      String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const dailyRows = reportData.dailyBreakdown
+      .map(
+        (r) =>
+          `<tr><td>${esc(r.date)}</td><td>${r.bookingCount}</td><td>${r.courtRevenue}</td><td>${r.posRevenue}</td><td>${r.posCost}</td><td>${r.posProfit}</td><td><b>${r.totalRevenue}</b></td></tr>`
+      )
+      .join('');
+    const stockRows = reportData.stockMovements
+      .map(
+        (m) =>
+          `<tr><td>${esc(m.createdAt.slice(0, 16).replace('T', ' '))}</td><td>${m.type === 'in' ? 'MASUK' : 'KELUAR'}</td><td>${esc(m.itemName)}</td><td>${m.qty}</td><td>${m.buyPrice}</td><td>${m.sellPrice}</td><td>${esc(m.note)}</td></tr>`
+      )
+      .join('');
+
+    const html = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="utf-8" /></head>
+      <body>
+        <h2>Laporan Keuangan &amp; POS Kantin — ${esc(workspace.tenant.name)}</h2>
+        <p>Dicetak: ${esc(reportData.period.today)}</p>
+        <h3>1. Ringkasan Pendapatan</h3>
+        <table border="1" cellspacing="0" cellpadding="6">
+          <tr style="background:#212120;color:#E0FF4F;font-weight:bold;">
+            <th>Periode</th><th>Sesi</th><th>Sewa Lapangan</th><th>Omzet POS</th><th>Modal (HPP)</th><th>Laba POS</th><th>Total Pendapatan</th>
+          </tr>
+          <tr><td>Hari Ini (${esc(reportData.period.today)})</td><td>${reportData.summary.today.bookingCount}</td><td>${reportData.summary.today.courtRevenue}</td><td>${reportData.summary.today.posRevenue}</td><td>${reportData.summary.today.posCost}</td><td>${reportData.summary.today.posProfit}</td><td><b>${reportData.summary.today.totalRevenue}</b></td></tr>
+          <tr><td>Minggu Ini (7 Hari)</td><td>${reportData.summary.week.bookingCount}</td><td>${reportData.summary.week.courtRevenue}</td><td>${reportData.summary.week.posRevenue}</td><td>${reportData.summary.week.posCost}</td><td>${reportData.summary.week.posProfit}</td><td><b>${reportData.summary.week.totalRevenue}</b></td></tr>
+          <tr><td>Bulan Ini (${esc(reportData.period.monthPrefix)})</td><td>${reportData.summary.month.bookingCount}</td><td>${reportData.summary.month.courtRevenue}</td><td>${reportData.summary.month.posRevenue}</td><td>${reportData.summary.month.posCost}</td><td>${reportData.summary.month.posProfit}</td><td><b>${reportData.summary.month.totalRevenue}</b></td></tr>
+          <tr><td>Total Keseluruhan</td><td>${reportData.summary.allTime.bookingCount}</td><td>${reportData.summary.allTime.courtRevenue}</td><td>${reportData.summary.allTime.posRevenue}</td><td>${reportData.summary.allTime.posCost}</td><td>${reportData.summary.allTime.posProfit}</td><td><b>${reportData.summary.allTime.totalRevenue}</b></td></tr>
+        </table>
+        <br/>
+        <h3>2. Rincian Pendapatan Harian</h3>
+        <table border="1" cellspacing="0" cellpadding="6">
+          <tr style="background:#212120;color:#ffffff;font-weight:bold;">
+            <th>Tanggal</th><th>Sesi</th><th>Sewa Lapangan</th><th>Omzet POS</th><th>Modal (HPP)</th><th>Laba POS</th><th>Total Pendapatan</th>
+          </tr>
+          ${dailyRows}
+        </table>
+        <br/>
+        <h3>3. Kartu Stok POS (Keluar &amp; Masuk Barang)</h3>
+        <table border="1" cellspacing="0" cellpadding="6">
+          <tr style="background:#212120;color:#ffffff;font-weight:bold;">
+            <th>Waktu</th><th>Tipe</th><th>Produk</th><th>Qty</th><th>Harga Beli</th><th>Harga Jual</th><th>Catatan</th>
+          </tr>
+          ${stockRows}
+        </table>
+      </body>
+      </html>
+    `;
+    const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan-${workspace.tenant.slug}-${reportData.period.today}.xls`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleStaticQrisUpload = (file: File | null) => {
@@ -402,7 +799,25 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     reader.readAsDataURL(file);
   };
 
-  if (!workspace || !superOverview) {
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-12">
+        <div className="border-2 border-red-300 bg-red-50 p-6 text-red-900">
+          <div className="font-display text-sm font-bold uppercase">Gagal Memuat Dasbor Pemilik</div>
+          <p className="mt-2 text-sm">{loadError}</p>
+          <button
+            type="button"
+            onClick={loadAll}
+            className="mt-4 bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
+          >
+            Coba Muat Ulang
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!workspace) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         <div className="h-80 animate-pulse rounded-none border border-[#212120]/15 bg-white" />
@@ -410,21 +825,21 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     );
   }
 
-  const isSuperAdminOrDemo = !currentUser || currentUser.role === 'super_admin';
-  const isTenantLocked = currentUser?.role === 'owner' && Boolean(currentUser.tenantId);
-
   const navMenu: Array<{
     id: ConsoleTab;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: string;
   }> = [
-    { id: 'courts', label: 'Lapangan & Paket', icon: Building2 },
-    { id: 'operations', label: 'Tarif, Kantin & Staf', icon: Users },
+    { id: 'courts', label: 'Lapangan & Tarif', icon: Building2 },
+    { id: 'pos', label: 'Kantin (POS)', icon: ShoppingBag },
+    { id: 'staff', label: 'Staf & Shift', icon: Users },
+    { id: 'reports', label: 'Laporan & Keuangan', icon: BarChart3 },
     { id: 'payments', label: 'Pembayaran & Payout', icon: CreditCard },
     { id: 'ads', label: 'Iklan Mitra & TV', icon: MonitorPlay },
     { id: 'crm_vouchers', label: 'Voucher, CRM & Log', icon: Tag },
-    ...(isSuperAdminOrDemo
+    { id: 'profile', label: 'Profil & Langganan', icon: KeyRound },
+    ...(isSuperAdminOrDemo && superOverview
       ? [
           {
             id: 'super_admin' as ConsoleTab,
@@ -592,17 +1007,18 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         </div>
       )}
 
-      {/* TAB 1: COURTS & SUBSCRIPTION PLAN */}
+      {/* TAB 1: LAPANGAN, MATRIKS TARIF & RIWAYAT PENGGUNAAN LAPANGAN */}
       {tab === 'courts' && (
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-7">
-            <div className="rounded-none border border-[#212120]/15 bg-white p-5">
+        <div className="mt-6 space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Daftar Lapangan & Tambah Lapangan */}
+            <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-[#212120]">
                   Daftar Lapangan ({workspace.courts.filter((c) => c.status === 'active').length} /{' '}
                   {workspace.plan.maxCourts === null ? '∞' : workspace.plan.maxCourts} aktif)
                 </h2>
-                <span className="text-xs text-[#4F4F4E]">
+                <span className="text-xs font-semibold text-[#4F4F4E]">
                   Paket {workspace.plan.name}
                 </span>
               </div>
@@ -621,246 +1037,78 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                         </span>
                       </div>
                       <div className="text-xs text-[#4F4F4E]">
-                        {floorTypeLabel(c.floorType)} · Status:{' '}
-                        <strong
+                        {floorTypeLabel(c.floorType)} ·{' '}
+                        <span
                           className={
                             c.status === 'active'
-                              ? 'text-emerald-700'
-                              : 'text-amber-700'
+                              ? 'font-semibold text-emerald-700'
+                              : 'font-semibold text-amber-700'
                           }
                         >
                           {c.status === 'active' ? 'Aktif' : 'Perbaikan'}
-                        </strong>
+                        </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await api.updateCourt(workspace.tenant.id, c.id, {
-                          status: c.status === 'active' ? 'maintenance' : 'active',
-                        });
-                        await loadAll();
-                      }}
-                      className="rounded-none border border-[#212120]/25 px-3 py-1.5 text-xs font-semibold text-[#212120] hover:bg-[#FAFAFA]"
-                    >
-                      {c.status === 'active' ? 'Set Perbaikan' : 'Aktifkan'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleCourtStatus(
+                            c.id,
+                            c.status === 'active' ? 'maintenance' : 'active'
+                          )
+                        }
+                        className="border border-[#212120]/25 px-3 py-1.5 text-xs font-semibold text-[#212120] hover:bg-[#FAFAFA]"
+                      >
+                        {c.status === 'active' ? 'Perbaikan' : 'Aktifkan'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const scr = workspace.screens.find((s) => s.courtId === c.id);
+                          if (scr) {
+                            onOpenCourtScreen(workspace.tenant.slug, c.code, scr.deviceToken);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 border border-[#212120]/25 px-2.5 py-1.5 text-xs font-semibold text-[#212120] hover:bg-[#FAFAFA]"
+                      >
+                        <MonitorPlay className="h-3.5 w-3.5" />
+                        TV
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
 
-              {/* Add Court Form (triggers Hard Limit on Starter with 2 courts!) */}
+              {/* Add Court Form (Triggers Hard Limit if over quota) */}
               <form
                 onSubmit={handleAddCourt}
-                className="mt-4 flex flex-wrap items-end gap-2 border-t border-[#212120]/15 pt-4"
+                className="mt-5 grid grid-cols-1 gap-2 border-t border-[#212120]/15 pt-4 sm:grid-cols-12"
               >
-                <div className="flex-1 min-w-[160px]">
-                  <label className="text-xs font-semibold text-[#212120]">
-                    Nama Lapangan Baru
-                  </label>
-                  <input
-                    type="text"
-                    value={newCourtName}
-                    onChange={(e) => setNewCourtName(e.target.value)}
-                    placeholder={`Lapangan ${workspace.courts.length + 1}`}
-                    className="mt-1 w-full rounded-none border border-[#212120]/25 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-[#212120]">
-                    Jenis Lantai
-                  </label>
-                  <select
-                    value={newCourtFloor}
-                    onChange={(e) =>
-                      setNewCourtFloor(e.target.value as 'vinyl' | 'wood' | 'cement')
-                    }
-                    className="mt-1 rounded-none border border-[#212120]/25 bg-white px-3 py-2 text-xs"
-                  >
-                    <option value="vinyl">Karpet Vinyl</option>
-                    <option value="wood">Lantai Kayu</option>
-                    <option value="cement">Lantai Semen</option>
-                  </select>
-                </div>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Tambah Lapangan
-                </button>
-              </form>
-            </div>
-          </div>
-
-          {/* Subscription Plan Self-Service Upgrade */}
-          <div className="lg:col-span-5">
-            <div className="rounded-none border border-[#212120]/15 bg-white p-5">
-              <h2 className="text-base font-bold text-[#212120]">
-                Status Langganan SaaS
-              </h2>
-              <p className="mt-1 text-xs text-[#4F4F4E]">
-                Aktif hingga <span className="font-display">{workspace.tenant.subscriptionExpiresAt}</span>
-              </p>
-
-              <div className="mt-4 space-y-3">
-                {superOverview.plans.map((plan) => {
-                  const isCurrent = plan.id === workspace.plan.id;
-                  return (
-                    <div
-                      key={plan.id}
-                      className={`flex items-center justify-between gap-3 rounded-none border p-4 ${
-                        isCurrent
-                          ? 'border-[#212120] bg-[#212120] text-white'
-                          : 'border-[#212120]/15 bg-[#FAFAFA] text-[#212120]'
-                      }`}
-                    >
-                      <div>
-                        <div className="text-sm font-extrabold">
-                          {plan.name}{' '}
-                          <span className="font-sans font-semibold tabular-nums">
-                            · {formatRp(plan.priceMonthly)}/bln
-                          </span>
-                        </div>
-                        <div
-                          className={`mt-0.5 text-xs ${
-                            isCurrent ? 'text-slate-300' : 'text-[#4F4F4E]'
-                          }`}
-                        >
-                          Maks. {plan.maxCourts ?? 'Unlimited'} lapangan · {plan.maxAds ?? 'Unlimited'} iklan TV
-                        </div>
-                      </div>
-                      {isCurrent ? (
-                        <span className="text-xs font-bold text-[#E0FF4F]">Aktif</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleUpgrade(plan.id)}
-                          className="shrink-0 rounded-none bg-[#212120] px-3 py-1.5 text-xs font-bold text-[#E0FF4F]"
-                        >
-                          Pilih Paket
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 1B: PROFIL GPS, MATRIKS HARGA DINAMIS, MASTER POS KANTIN, STAF & SHIFT */}
-      {tab === 'operations' && (
-        <div className="mt-6 space-y-6">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Profil & Koordinat GPS GOR */}
-            <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-[#212120]">
-                  Profil &amp; Koordinat GPS GOR
-                </h2>
-                <button
-                  type="button"
-                  onClick={handleDetectGorGps}
-                  className="border border-[#212120]/25 bg-[#EFF0EC] px-2.5 py-1 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]"
-                >
-                  Ambil GPS
-                </button>
-              </div>
-              <form onSubmit={handleSaveProfile} className="mt-4 space-y-3 text-sm">
                 <input
                   type="text"
-                  required
-                  value={profileForm.name}
-                  onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                  placeholder="Nama GOR"
-                  className="w-full border border-[#212120]/25 px-3 py-2"
+                  placeholder="Nama lapangan baru (mis. Lapangan 5)"
+                  value={newCourtName}
+                  onChange={(e) => setNewCourtName(e.target.value)}
+                  className="border border-[#212120]/25 px-3 py-2 text-sm focus:border-[#212120] focus:outline-none sm:col-span-6"
                 />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={profileForm.city}
-                    onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })}
-                    placeholder="Kota"
-                    className="w-full border border-[#212120]/25 px-3 py-2"
-                  />
-                  <input
-                    type="tel"
-                    value={profileForm.whatsappNumber}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, whatsappNumber: e.target.value })
-                    }
-                    placeholder="WA Admin"
-                    className="w-full border border-[#212120]/25 px-3 py-2"
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={profileForm.address}
-                  onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
-                  placeholder="Alamat Lengkap"
-                  className="w-full border border-[#212120]/25 px-3 py-2"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-xs font-semibold text-[#4F4F4E]">Jam Buka</label>
-                    <input
-                      type="number"
-                      min={5}
-                      max={12}
-                      value={profileForm.openHour}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, openHour: Number(e.target.value) })
-                      }
-                      className="mt-1 w-full border border-[#212120]/25 px-3 py-1.5"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-[#4F4F4E]">Jam Tutup</label>
-                    <input
-                      type="number"
-                      min={18}
-                      max={24}
-                      value={profileForm.closeHour}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, closeHour: Number(e.target.value) })
-                      }
-                      className="mt-1 w-full border border-[#212120]/25 px-3 py-1.5"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-xs font-semibold text-[#4F4F4E]">Latitude</label>
-                    <input
-                      type="number"
-                      step="0.000001"
-                      value={profileForm.latitude}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, latitude: Number(e.target.value) })
-                      }
-                      className="mt-1 w-full border border-[#212120]/25 px-3 py-1.5 font-sans tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-[#4F4F4E]">Longitude</label>
-                    <input
-                      type="number"
-                      step="0.000001"
-                      value={profileForm.longitude}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, longitude: Number(e.target.value) })
-                      }
-                      className="mt-1 w-full border border-[#212120]/25 px-3 py-1.5 font-sans tabular-nums"
-                    />
-                  </div>
-                </div>
+                <select
+                  value={newCourtFloor}
+                  onChange={(e) =>
+                    setNewCourtFloor(e.target.value as 'vinyl' | 'wood' | 'cement')
+                  }
+                  className="border border-[#212120]/25 bg-white px-3 py-2 text-sm sm:col-span-3"
+                >
+                  <option value="vinyl">Vinyl</option>
+                  <option value="wood">Kayu</option>
+                  <option value="cement">Semen</option>
+                </select>
                 <button
                   type="submit"
-                  className="bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F]"
+                  className="inline-flex items-center justify-center gap-1 bg-[#212120] px-3 py-2 text-xs font-bold text-[#E0FF4F] sm:col-span-3"
                 >
-                  Simpan Profil &amp; GPS
+                  <Plus className="h-4 w-4" />
+                  Tambah
                 </button>
               </form>
             </div>
@@ -874,32 +1122,32 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 Otomatis menghitung lintas jam (mis. 16:00–18:00 saat Prime Time mulai 17:00).
               </p>
 
-              <div className="mt-3 max-h-56 overflow-y-auto border border-[#212120]/15">
+              <div className="mt-3 max-h-60 overflow-y-auto border border-[#212120]/15">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#EFF0EC] font-bold text-[#212120]">
+                  <thead className="bg-[#212120] font-bold text-white">
                     <tr>
-                      <th className="px-3 py-2">Lantai</th>
-                      <th className="px-3 py-2">Hari</th>
-                      <th className="px-3 py-2">Jam</th>
-                      <th className="px-3 py-2">Tipe</th>
-                      <th className="px-3 py-2">Tarif/Jam</th>
-                      <th className="px-3 py-2 text-right">Aksi</th>
+                      <th className="px-3 py-2.5">Lantai</th>
+                      <th className="px-3 py-2.5">Hari</th>
+                      <th className="px-3 py-2.5">Jam</th>
+                      <th className="px-3 py-2.5">Tipe</th>
+                      <th className="px-3 py-2.5">Tarif/Jam</th>
+                      <th className="px-3 py-2.5 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#212120]/10">
                     {workspace.pricingRules.map((r) => (
                       <tr key={r.id}>
-                        <td className="px-3 py-2 font-semibold">{floorTypeLabel(r.floorType)}</td>
-                        <td className="px-3 py-2 capitalize">{r.dayType}</td>
-                        <td className="px-3 py-2 tabular-nums">
+                        <td className="px-3 py-2.5 font-semibold">{floorTypeLabel(r.floorType)}</td>
+                        <td className="px-3 py-2.5 capitalize">{r.dayType}</td>
+                        <td className="px-3 py-2.5 tabular-nums">
                           {String(r.startHour).padStart(2, '0')}:00–
                           {String(r.endHour).padStart(2, '0')}:00
                         </td>
-                        <td className="px-3 py-2 capitalize">{r.customerType}</td>
-                        <td className="px-3 py-2 font-bold tabular-nums">
+                        <td className="px-3 py-2.5 capitalize">{r.customerType}</td>
+                        <td className="px-3 py-2.5 font-bold tabular-nums">
                           {formatRp(r.hourlyRate)}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-3 py-2.5 text-right">
                           <button
                             type="button"
                             onClick={() => handleDeletePricingRule(r.id)}
@@ -997,197 +1245,960 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Master Produk & Stok Kantin (POS) */}
-            <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-6">
-              <h2 className="text-base font-bold text-[#212120]">
-                Master Produk &amp; Stok Kantin (POS)
-              </h2>
-              <div className="mt-3 max-h-60 space-y-2 overflow-y-auto">
-                {workspace.posItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between border border-[#212120]/15 px-3.5 py-2.5 text-sm"
-                  >
-                    <div>
-                      <div className="font-bold text-[#212120]">{item.name}</div>
-                      <div className="text-xs text-[#4F4F4E]">
-                        {formatRp(item.price)} / {item.unit} · Stok:{' '}
-                        <strong className="text-[#212120]">{item.stock}</strong>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRestockPosItem(item.id, 10)}
-                      className="border border-[#212120]/25 bg-[#EFF0EC] px-2.5 py-1 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]"
-                    >
-                      +10 Stok
-                    </button>
-                  </div>
-                ))}
+          {/* Riwayat Penggunaan Lapangan */}
+          <div className="border border-[#212120]/15 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3.5">
+              <div>
+                <h2 className="text-base font-bold text-[#212120]">
+                  Riwayat Penggunaan Lapangan
+                </h2>
+                <p className="text-xs text-[#4F4F4E]">
+                  Catatan seluruh sesi bermain (Reguler, Member Rutin, &amp; Mabar) beserta nota kantin.
+                </p>
               </div>
-              <form onSubmit={handleAddPosItem} className="mt-4 grid grid-cols-2 gap-2">
+              <select
+                value={historyCourtFilter}
+                onChange={(e) => setHistoryCourtFilter(e.target.value)}
+                className="border border-[#212120]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#212120]"
+              >
+                <option value="all">Semua Lapangan</option>
+                {workspace.courts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#212120] text-white">
+                  <tr>
+                    <th className="px-4 py-2.5">Tanggal &amp; Jam</th>
+                    <th className="px-4 py-2.5">Lapangan</th>
+                    <th className="px-4 py-2.5">Penyewa</th>
+                    <th className="px-4 py-2.5">Skema</th>
+                    <th className="px-4 py-2.5 text-right">Sewa + Kantin</th>
+                    <th className="px-4 py-2.5 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(workspace.courtUsageHistory || [])
+                    .filter((h) => historyCourtFilter === 'all' || h.courtId === historyCourtFilter)
+                    .length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-[#4F4F4E]">
+                        Belum ada riwayat penggunaan lapangan di GOR ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    (workspace.courtUsageHistory || [])
+                      .filter(
+                        (h) => historyCourtFilter === 'all' || h.courtId === historyCourtFilter
+                      )
+                      .map((h) => (
+                        <tr key={h.id}>
+                          <td className="px-4 py-3 tabular-nums font-semibold text-[#212120]">
+                            {h.date} · {formatHourRange(h.startHour, h.endHour)}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-[#212120]">{h.courtName}</td>
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-[#212120]">{h.customerName}</div>
+                            <div className="text-[#4F4F4E]">{h.customerPhone}</div>
+                          </td>
+                          <td className="px-4 py-3 uppercase text-[#4F4F4E]">{h.bookingType}</td>
+                          <td className="px-4 py-3 text-right tabular-nums">
+                            <div className="font-bold text-[#212120]">{formatRp(h.totalAmount)}</div>
+                            {h.posAmount > 0 && (
+                              <div className="text-[11px] text-[#00434A]">
+                                termasuk kantin {formatRp(h.posAmount)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <span
+                              className={`px-2 py-0.5 font-bold uppercase ${
+                                h.status === 'paid'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : h.status === 'cancelled'
+                                  ? 'bg-red-100 text-red-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {h.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1B: MANAJEMEN KANTIN (POS) — FULL TABLE + FORM */}
+      {tab === 'pos' && (
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="border border-[#212120]/15 bg-white lg:col-span-8">
+            <div className="flex items-center justify-between border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3.5">
+              <div>
+                <h2 className="text-base font-bold text-[#212120]">
+                  Daftar Produk &amp; Stok Kantin ({workspace.posItems.length} item)
+                </h2>
+                <p className="text-xs text-[#4F4F4E]">
+                  Semua item di sini langsung muncul di POS Kantin Kasir untuk digabung ke nota lapangan (Open Bill).
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#212120] text-white">
+                  <tr>
+                    <th className="px-4 py-2.5">Nama Produk</th>
+                    <th className="px-4 py-2.5">Kategori</th>
+                    <th className="px-4 py-2.5 text-right">Harga Beli</th>
+                    <th className="px-4 py-2.5 text-right">Harga Jual</th>
+                    <th className="px-4 py-2.5 text-right">Laba/Unit</th>
+                    <th className="px-4 py-2.5 text-right">Stok</th>
+                    <th className="px-4 py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {workspace.posItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-[#4F4F4E]">
+                        Belum ada produk kantin. Tambahkan produk pertama di form sebelah kanan.
+                      </td>
+                    </tr>
+                  ) : (
+                    workspace.posItems.map((item) => {
+                      const buy = item.buyPrice ?? 0;
+                      const margin = item.price - buy;
+                      return (
+                        <tr key={item.id}>
+                          <td className="px-4 py-3 font-bold text-[#212120]">
+                            {item.name}{' '}
+                            <span className="font-normal text-[#4F4F4E]">/ {item.unit}</span>
+                          </td>
+                          <td className="px-4 py-3 uppercase text-[#4F4F4E]">{item.category}</td>
+                          <td className="px-4 py-3 text-right tabular-nums text-[#4F4F4E]">
+                            {formatRp(buy)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold tabular-nums text-[#212120]">
+                            {formatRp(item.price)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold tabular-nums text-emerald-700">
+                            +{formatRp(margin)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold tabular-nums text-[#212120]">
+                            <span className={item.stock <= 10 ? 'text-red-700' : ''}>
+                              {item.stock}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingPosId(item.id);
+                                  setPosForm({
+                                    name: item.name,
+                                    category: item.category || 'shuttlecock',
+                                    unit: item.unit,
+                                    buyPrice: item.buyPrice ?? 0,
+                                    price: item.price,
+                                    stock: item.stock,
+                                  });
+                                }}
+                                className="border border-[#212120]/25 bg-white px-2.5 py-1 font-bold text-[#212120] hover:bg-[#EFF0EC]"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRestockPosItem(item.id, 10)}
+                                className="border border-[#212120]/25 bg-[#EFF0EC] px-2.5 py-1 font-bold text-[#212120] hover:bg-[#E0FF4F]"
+                              >
+                                +10 Stok
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePosItem(item.id)}
+                                className="border border-red-300 px-2.5 py-1 font-semibold text-red-700 hover:bg-red-50"
+                              >
+                                Hapus
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[#212120]">
+                {editingPosId ? 'Edit Produk Kantin' : 'Tambah Produk Kantin'}
+              </h2>
+              {editingPosId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPosId(null);
+                    setPosForm({
+                      name: '',
+                      category: 'shuttlecock',
+                      unit: 'slop',
+                      buyPrice: 90000,
+                      price: 115000,
+                      stock: 20,
+                    });
+                  }}
+                  className="text-xs font-semibold text-red-700 hover:underline"
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-[#4F4F4E]">
+              Tambahkan shuttlecock, minuman dingin, sewa raket, atau jasa pasang senar/grip.
+            </p>
+            <form onSubmit={handleAddPosItem} className="mt-4 space-y-3 text-sm">
+              <div>
+                <label className="text-xs font-bold text-[#212120]">Nama Produk</label>
                 <input
                   type="text"
                   required
-                  placeholder="Nama produk (mis. Grip Yonex)"
+                  placeholder="Contoh: Shuttlecock Pro (1 Slop)"
                   value={posForm.name}
                   onChange={(e) => setPosForm({ ...posForm, name: e.target.value })}
-                  className="col-span-2 border border-[#212120]/25 px-3 py-2 text-sm"
+                  className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
                 />
-                <select
-                  value={posForm.category}
-                  onChange={(e) =>
-                    setPosForm({
-                      ...posForm,
-                      category: e.target.value as 'shuttlecock' | 'minuman' | 'sewa' | 'servis',
-                    })
-                  }
-                  className="border border-[#212120]/25 px-3 py-2 text-sm"
-                >
-                  <option value="shuttlecock">Shuttlecock</option>
-                  <option value="minuman">Minuman</option>
-                  <option value="sewa">Sewa Raket</option>
-                  <option value="servis">Jasa Senar/Grip</option>
-                </select>
-                <input
-                  type="text"
-                  placeholder="Satuan (pcs/slop)"
-                  value={posForm.unit}
-                  onChange={(e) => setPosForm({ ...posForm, unit: e.target.value })}
-                  className="border border-[#212120]/25 px-3 py-2 text-sm"
-                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#212120]">Kategori</label>
+                    <button
+                      type="button"
+                      onClick={() => setAddingCategory((v) => !v)}
+                      className="text-[11px] font-bold text-[#00434A] hover:underline"
+                    >
+                      {addingCategory ? 'Tutup' : '+ Kategori'}
+                    </button>
+                  </div>
+                  <select
+                    value={posForm.category}
+                    onChange={(e) =>
+                      setPosForm({
+                        ...posForm,
+                        category: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full border border-[#212120]/25 bg-white px-3 py-2 capitalize"
+                  >
+                    {Array.from(
+                      new Set([
+                        'shuttlecock',
+                        'minuman',
+                        'sewa',
+                        'servis',
+                        ...workspace.posItems.map((i) => i.category),
+                        ...customPosCategories,
+                      ])
+                    ).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Satuan</label>
+                  <input
+                    type="text"
+                    placeholder="slop / botol / pcs"
+                    value={posForm.unit}
+                    onChange={(e) => setPosForm({ ...posForm, unit: e.target.value })}
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                </div>
+              </div>
+              {addingCategory && (
+                <div className="flex gap-1.5 border border-[#212120]/20 bg-[#EFF0EC] p-2">
+                  <input
+                    type="text"
+                    placeholder="Kategori baru (mis. Snack, Aksesoris)"
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    className="flex-1 border border-[#212120]/25 bg-white px-2.5 py-1.5 text-xs focus:border-[#212120] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = newCategoryName
+                        .trim()
+                        .toLowerCase()
+                        .replace(/\s+/g, '_')
+                        .slice(0, 32);
+                      if (!clean) return;
+                      if (!customPosCategories.includes(clean)) {
+                        setCustomPosCategories((prev) => [...prev, clean]);
+                      }
+                      setPosForm((prev) => ({ ...prev, category: clean }));
+                      setNewCategoryName('');
+                      setAddingCategory(false);
+                      flash(`Kategori "${clean.replace(/_/g, ' ')}" ditambahkan.`);
+                    }}
+                    className="bg-[#212120] px-3 py-1.5 text-xs font-bold text-[#E0FF4F]"
+                  >
+                    Tambah
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Harga Beli / Modal (Rp)</label>
+                  <input
+                    type="number"
+                    step={500}
+                    value={posForm.buyPrice}
+                    onChange={(e) => setPosForm({ ...posForm, buyPrice: Number(e.target.value) })}
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Harga Jual (Rp)</label>
+                  <input
+                    type="number"
+                    step={500}
+                    value={posForm.price}
+                    onChange={(e) => setPosForm({ ...posForm, price: Number(e.target.value) })}
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-[#212120]">Stok Awal</label>
                 <input
                   type="number"
-                  step={1000}
-                  placeholder="Harga"
-                  value={posForm.price}
-                  onChange={(e) => setPosForm({ ...posForm, price: Number(e.target.value) })}
-                  className="border border-[#212120]/25 px-3 py-2 text-sm"
-                />
-                <input
-                  type="number"
-                  placeholder="Stok Awal"
                   value={posForm.stock}
                   onChange={(e) => setPosForm({ ...posForm, stock: Number(e.target.value) })}
-                  className="border border-[#212120]/25 px-3 py-2 text-sm"
+                  className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
                 />
-                <button
-                  type="submit"
-                  className="col-span-2 bg-[#212120] py-2 text-xs font-bold text-[#E0FF4F]"
-                >
-                  + Tambah Produk Kantin
-                </button>
-              </form>
-            </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full bg-[#212120] py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F]"
+              >
+                {editingPosId ? 'Simpan Perubahan Produk' : '+ Simpan Produk Kantin'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
-            {/* Manajemen Staf/Kasir (Hard Limit) & Riwayat Shift */}
-            <div className="space-y-6 lg:col-span-6">
-              <div className="border border-[#212120]/15 bg-white p-5">
-                <div className="flex items-center justify-between">
+      {/* TAB 1C: MANAJEMEN STAF, KASIR & RIWAYAT SHIFT */}
+      {tab === 'staff' && (
+        <div className="mt-6 space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="border border-[#212120]/15 bg-white lg:col-span-8">
+              <div className="flex items-center justify-between border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3.5">
+                <div>
                   <h2 className="text-base font-bold text-[#212120]">
-                    Manajemen Staf &amp; Kasir
+                    Daftar Staf &amp; Kasir GOR
                   </h2>
-                  <span className="text-xs font-bold text-[#4F4F4E]">
-                    {workspace.staff.filter((s) => s.active).length} /{' '}
-                    {workspace.plan.maxStaff ?? '∞'} akun
-                  </span>
+                  <p className="text-xs text-[#4F4F4E]">
+                    Kasir yang didaftarkan di sini otomatis mendapat akses Kasir Lapangan saat login dengan Gmail-nya.
+                  </p>
                 </div>
-                <div className="mt-3 space-y-2">
-                  {workspace.staff
-                    .filter((s) => s.active)
-                    .map((s) => (
-                      <div
-                        key={s.id}
-                        className="flex items-center justify-between border border-[#212120]/15 px-3.5 py-2.5 text-sm"
-                      >
-                        <div>
-                          <div className="font-bold text-[#212120]">
-                            {s.name}{' '}
-                            <span className="ml-1 bg-[#EFF0EC] px-2 py-0.5 text-xs uppercase text-[#4F4F4E]">
+                <span className="bg-[#212120] px-2.5 py-1 text-xs font-bold text-[#E0FF4F]">
+                  {workspace.staff.filter((s) => s.active).length} / {workspace.plan.maxStaff ?? '∞'} akun
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#212120] text-white">
+                    <tr>
+                      <th className="px-4 py-2.5">Nama &amp; Email Gmail</th>
+                      <th className="px-4 py-2.5">Peran</th>
+                      <th className="px-4 py-2.5">Jadwal Shift</th>
+                      <th className="px-4 py-2.5 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {workspace.staff
+                      .filter((s) => s.active)
+                      .map((s) => (
+                        <tr key={s.id}>
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-[#212120]">{s.name}</div>
+                            <div className="text-[#4F4F4E]">{s.email}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="bg-[#EFF0EC] px-2 py-0.5 font-bold uppercase text-[#212120]">
                               {s.role}
                             </span>
-                          </div>
-                          <div className="text-xs text-[#4F4F4E]">
-                            {s.email} · {s.shift}
-                          </div>
-                        </div>
-                        {s.role !== 'owner' && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveStaff(s.id)}
-                            className="text-xs font-semibold text-red-700 hover:underline"
-                          >
-                            Nonaktifkan
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                </div>
-                <form onSubmit={handleAddStaff} className="mt-4 grid grid-cols-2 gap-2">
+                          </td>
+                          <td className="px-4 py-3 text-[#4F4F4E]">{s.shift}</td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingStaffId(s.id);
+                                  setStaffForm({
+                                    name: s.name,
+                                    email: s.email,
+                                    role: s.role,
+                                    shift: s.shift,
+                                  });
+                                }}
+                                className="border border-[#212120]/25 bg-white px-2.5 py-1 font-bold text-[#212120] hover:bg-[#EFF0EC]"
+                              >
+                                Edit
+                              </button>
+                              {s.role !== 'owner' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveStaff(s.id)}
+                                  className="font-semibold text-red-700 hover:underline"
+                                >
+                                  Nonaktifkan
+                                </button>
+                              ) : (
+                                <span className="text-[#4F4F4E]">Owner Utama</span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-[#212120]">
+                  {editingStaffId ? 'Edit Data Staf / Kasir' : 'Tambah Akun Kasir'}
+                </h2>
+                {editingStaffId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingStaffId(null);
+                      setStaffForm({
+                        name: '',
+                        email: '',
+                        role: 'cashier',
+                        shift: 'Shift Sore (15:00–23:00)',
+                      });
+                    }}
+                    className="text-xs font-semibold text-red-700 hover:underline"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+              <form onSubmit={handleAddStaff} className="mt-4 space-y-3 text-sm">
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Nama Kasir</label>
                   <input
                     type="text"
                     required
-                    placeholder="Nama Kasir"
+                    placeholder="Contoh: Budi Kasir"
                     value={staffForm.name}
                     onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })}
-                    className="border border-[#212120]/25 px-3 py-2 text-sm"
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
                   />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Email Google (Gmail)</label>
                   <input
                     type="email"
                     required
-                    placeholder="Email Gmail Kasir"
+                    placeholder="kasir.gor@gmail.com"
                     value={staffForm.email}
                     onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
-                    className="border border-[#212120]/25 px-3 py-2 text-sm"
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
                   />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Hak Akses (Peran)</label>
+                  <select
+                    value={staffForm.role}
+                    onChange={(e) =>
+                      setStaffForm({
+                        ...staffForm,
+                        role: e.target.value as 'owner' | 'cashier',
+                      })
+                    }
+                    className="mt-1 w-full border border-[#212120]/25 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="cashier">Kasir Lapangan (Matriks, POS &amp; Shift)</option>
+                    <option value="owner">Admin / Co-Owner GOR (Akses Penuh Dasbor)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Jadwal Shift</label>
                   <input
                     type="text"
-                    placeholder="Jadwal Shift"
                     value={staffForm.shift}
                     onChange={(e) => setStaffForm({ ...staffForm, shift: e.target.value })}
-                    className="col-span-2 border border-[#212120]/25 px-3 py-2 text-sm"
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
                   />
-                  <button
-                    type="submit"
-                    className="col-span-2 bg-[#212120] py-2 text-xs font-bold text-[#E0FF4F]"
-                  >
-                    + Tambah Akun Kasir (Cek Hard Limit)
-                  </button>
-                </form>
-              </div>
+                </div>
+                <button
+                  type="submit"
+                  className="w-full bg-[#212120] py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F]"
+                >
+                  {editingStaffId ? 'Simpan Perubahan Staf' : '+ Tambah Kasir (Cek Hard Limit)'}
+                </button>
+              </form>
+            </div>
+          </div>
 
-              {/* Riwayat Tutup Shift Kasir */}
-              <div className="border border-[#212120]/15 bg-white p-5">
-                <h2 className="text-base font-bold text-[#212120]">
-                  Riwayat Tutup Shift Kasir
-                </h2>
-                <div className="mt-3 space-y-2">
-                  {(workspace.shifts || []).length === 0 ? (
-                    <p className="text-xs text-[#4F4F4E]">Belum ada rekap tutup shift.</p>
-                  ) : (
-                    workspace.shifts.map((sh) => (
-                      <div
-                        key={sh.id}
-                        className="border border-[#212120]/15 bg-[#FAFAFA] p-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between font-bold text-[#212120]">
-                          <span>
-                            {sh.shiftLabel} · {sh.cashierName}
-                          </span>
-                          <span className="tabular-nums text-[#00434A]">
-                            {formatRp(sh.totalRevenue)}
-                          </span>
-                        </div>
-                        <div className="mt-1 text-[#4F4F4E]">
-                          {sh.date} · Tunai {formatRp(sh.cashTotal)} · Transfer{' '}
-                          {formatRp(sh.transferTotal)} · QRIS {formatRp(sh.qrisTotal)}
-                        </div>
-                        {sh.notes && <div className="mt-1 italic text-[#4F4F4E]">“{sh.notes}”</div>}
+          {/* Riwayat Tutup Shift Kasir */}
+          <div className="border border-[#212120]/15 bg-white">
+            <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3.5 text-base font-bold text-[#212120]">
+              Riwayat Tutup Shift Kasir
+            </div>
+            <div className="divide-y divide-slate-100 p-4 text-xs">
+              {(workspace.shifts || []).length === 0 ? (
+                <p className="py-4 text-center text-[#4F4F4E]">
+                  Belum ada rekap tutup shift kasir.
+                </p>
+              ) : (
+                workspace.shifts.map((sh) => (
+                  <div key={sh.id} className="py-3">
+                    <div className="flex items-center justify-between font-bold text-[#212120]">
+                      <span>
+                        {sh.shiftLabel} · {sh.cashierName}
+                      </span>
+                      <span className="tabular-nums text-[#00434A]">
+                        {formatRp(sh.totalRevenue)}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[#4F4F4E]">
+                      {sh.date} · Tunai {formatRp(sh.cashTotal)} · Transfer{' '}
+                      {formatRp(sh.transferTotal)} · QRIS {formatRp(sh.qrisTotal)}
+                    </div>
+                    {sh.notes && <div className="mt-1 italic text-[#4F4F4E]">“{sh.notes}”</div>}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1D: PROFIL GOR, KOORDINAT GPS & STATUS LANGGANAN SAAS */}
+      {tab === 'profile' && (
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-7">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[#212120]">
+                Profil &amp; Koordinat GPS GOR
+              </h2>
+              <button
+                type="button"
+                onClick={handleDetectGorGps}
+                className="border border-[#212120]/25 bg-[#EFF0EC] px-3 py-1.5 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]"
+              >
+                Ambil GPS Browser
+              </button>
+            </div>
+            <form onSubmit={handleSaveProfile} className="mt-4 space-y-3 text-sm">
+              <div>
+                <label className="text-xs font-bold text-[#212120]">Nama GOR</label>
+                <input
+                  type="text"
+                  required
+                  value={profileForm.name}
+                  onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                  className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Kota</label>
+                  <input
+                    type="text"
+                    value={profileForm.city}
+                    onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })}
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">WhatsApp Admin</label>
+                  <input
+                    type="tel"
+                    value={profileForm.whatsappNumber}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, whatsappNumber: e.target.value })
+                    }
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-[#212120]">Alamat Lengkap</label>
+                <input
+                  type="text"
+                  value={profileForm.address}
+                  onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                  className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Jam Buka (WIB)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={12}
+                    value={profileForm.openHour}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, openHour: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Jam Tutup (WIB)</label>
+                  <input
+                    type="number"
+                    min={18}
+                    max={24}
+                    value={profileForm.closeHour}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, closeHour: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Latitude</label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    value={profileForm.latitude}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, latitude: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 font-sans tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#212120]">Longitude</label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    value={profileForm.longitude}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, longitude: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 font-sans tabular-nums"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="bg-[#212120] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F]"
+              >
+                Simpan Profil &amp; GPS
+              </button>
+            </form>
+          </div>
+
+          <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-5">
+            <h2 className="text-base font-bold text-[#212120]">Status Langganan SaaS</h2>
+            <p className="mt-1 text-xs text-[#4F4F4E]">
+              Aktif hingga <strong className="text-[#212120]">{workspace.tenant.subscriptionExpiresAt}</strong>
+            </p>
+            <div className="mt-4 space-y-3">
+              {plans.map((plan) => {
+                const isCurrent = plan.id === workspace.plan.id;
+                return (
+                  <div
+                    key={plan.id}
+                    className={`flex items-center justify-between gap-3 border p-4 ${
+                      isCurrent
+                        ? 'border-[#212120] bg-[#212120] text-white'
+                        : 'border-[#212120]/15 bg-[#FAFAFA] text-[#212120]'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-sm font-extrabold">
+                        {plan.name}{' '}
+                        <span className="font-sans font-semibold tabular-nums">
+                          · {formatRp(plan.priceMonthly)}/bln
+                        </span>
                       </div>
+                      <div
+                        className={`mt-0.5 text-xs ${
+                          isCurrent ? 'text-slate-300' : 'text-[#4F4F4E]'
+                        }`}
+                      >
+                        Maks. {plan.maxCourts ?? 'Unlimited'} lapangan · {plan.maxAds ?? 'Unlimited'} iklan TV
+                      </div>
+                    </div>
+                    {isCurrent ? (
+                      <span className="text-xs font-bold text-[#E0FF4F]">Aktif</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleUpgrade(plan.id)}
+                        className="shrink-0 bg-[#212120] px-3 py-1.5 text-xs font-bold text-[#E0FF4F]"
+                      >
+                        Pilih Paket
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1E: LAPORAN & KEUANGAN KOMPLIT (HARIAN, MINGGUAN, BULANAN + KARTU STOK POS) */}
+      {tab === 'reports' && reportData && (
+        <div className="mt-6 space-y-6">
+          {/* Period Revenue KPI Cards */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { title: `Hari Ini (${reportData.period.today})`, data: reportData.summary.today, accent: 'border-l-[#212120]' },
+              { title: 'Minggu Ini (7 Hari)', data: reportData.summary.week, accent: 'border-l-[#00434A]' },
+              { title: `Bulan Ini (${reportData.period.monthPrefix})`, data: reportData.summary.month, accent: 'border-l-emerald-600' },
+              { title: 'Total Keseluruhan', data: reportData.summary.allTime, accent: 'border-l-amber-500' },
+            ].map((card) => (
+              <div
+                key={card.title}
+                className={`border border-[#212120]/15 border-l-4 ${card.accent} bg-white p-4 shadow-xs`}
+              >
+                <div className="text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
+                  {card.title}
+                </div>
+                <div className="mt-1.5 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
+                  {formatRp(card.data.totalRevenue)}
+                </div>
+                <div className="mt-2 space-y-0.5 border-t border-[#212120]/10 pt-2 text-xs text-[#4F4F4E]">
+                  <div className="flex justify-between">
+                    <span>Sewa ({card.data.bookingCount} sesi)</span>
+                    <strong className="tabular-nums text-[#212120]">
+                      {formatRp(card.data.courtRevenue)}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Omzet POS Kantin</span>
+                    <strong className="tabular-nums text-[#212120]">
+                      {formatRp(card.data.posRevenue)}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Laba Kotor POS</span>
+                    <strong className="tabular-nums text-emerald-700">
+                      +{formatRp(card.data.posProfit)}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Daily Breakdown Table + Export CSV */}
+          <div className="border border-[#212120]/15 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3.5">
+              <div>
+                <h2 className="text-base font-bold text-[#212120]">
+                  Rincian Pendapatan Harian (Lapangan + Kantin POS)
+                </h2>
+                <p className="text-xs text-[#4F4F4E]">
+                  Memisahkan omzet sewa lapangan, omzet penjualan kantin, HPP/modal, dan laba kotor POS per tanggal.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportReportExcel}
+                  className="inline-flex items-center gap-1.5 bg-emerald-700 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-emerald-800"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export Excel (.xls)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportReportCsv}
+                  className="inline-flex items-center gap-1.5 bg-[#212120] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#E0FF4F] hover:bg-[#00434A]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export CSV
+                </button>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#212120] text-white">
+                  <tr>
+                    <th className="px-4 py-2.5">Tanggal</th>
+                    <th className="px-4 py-2.5 text-right">Sesi</th>
+                    <th className="px-4 py-2.5 text-right">Sewa Lapangan</th>
+                    <th className="px-4 py-2.5 text-right">Omzet POS</th>
+                    <th className="px-4 py-2.5 text-right">Modal (HPP)</th>
+                    <th className="px-4 py-2.5 text-right">Laba POS</th>
+                    <th className="px-4 py-2.5 text-right">Total Pendapatan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {reportData.dailyBreakdown.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-6 text-center text-[#4F4F4E]">
+                        Belum ada data transaksi.
+                      </td>
+                    </tr>
+                  ) : (
+                    reportData.dailyBreakdown.map((row) => (
+                      <tr key={row.date}>
+                        <td className="px-4 py-2.5 font-bold tabular-nums text-[#212120]">
+                          {row.date}
+                        </td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{row.bookingCount}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">
+                          {formatRp(row.courtRevenue)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">
+                          {formatRp(row.posRevenue)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right tabular-nums text-[#4F4F4E]">
+                          {formatRp(row.posCost)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold tabular-nums text-emerald-700">
+                          +{formatRp(row.posProfit)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-extrabold tabular-nums text-[#212120]">
+                          {formatRp(row.totalRevenue)}
+                        </td>
+                      </tr>
                     ))
                   )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Payment Methods & POS Stock Movement Summary */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="border border-[#212120]/15 bg-white p-5 lg:col-span-5">
+              <h2 className="text-base font-bold text-[#212120]">
+                Rekap Metode Pembayaran &amp; Ringkasan POS
+              </h2>
+              <div className="mt-3 space-y-2 text-xs">
+                {reportData.paymentBreakdown.map((pm) => (
+                  <div
+                    key={pm.method}
+                    className="flex items-center justify-between border border-[#212120]/15 px-3.5 py-2.5"
+                  >
+                    <span className="font-bold uppercase text-[#212120]">
+                      {pm.method.replace('_', ' ')} ({pm.count}x)
+                    </span>
+                    <span className="font-bold tabular-nums text-[#00434A]">
+                      {formatRp(pm.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[#212120]/15 pt-4 text-xs">
+                <div className="border border-[#212120]/15 bg-[#EFF0EC] p-3">
+                  <div className="text-[#4F4F4E]">Total Barang Masuk</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums text-emerald-700">
+                    +{reportData.posSummary.totalStockIn} unit
+                  </div>
                 </div>
+                <div className="border border-[#212120]/15 bg-[#EFF0EC] p-3">
+                  <div className="text-[#4F4F4E]">Total Barang Keluar</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums text-[#BC2D3B]">
+                    -{reportData.posSummary.totalStockOut} unit
+                  </div>
+                </div>
+              </div>
+
+              {reportData.posSummary.lowStockItems.length > 0 && (
+                <div className="mt-4 border-l-4 border-amber-500 bg-amber-50 p-3 text-xs text-amber-950">
+                  <div className="font-bold">Peringatan Stok Menipis (≤ 10):</div>
+                  <div className="mt-1">
+                    {reportData.posSummary.lowStockItems
+                      .map((i) => `${i.name} (${i.stock} ${i.unit})`)
+                      .join(', ')}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Kartu Stok — Riwayat Keluar-Masuk Barang POS */}
+            <div className="border border-[#212120]/15 bg-white lg:col-span-7">
+              <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3.5">
+                <h2 className="text-base font-bold text-[#212120]">
+                  Kartu Stok POS — Keluar &amp; Masuk Barang
+                </h2>
+              </div>
+              <div className="max-h-80 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#212120] text-white">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Tipe</th>
+                      <th className="px-3.5 py-2.5">Produk &amp; Catatan</th>
+                      <th className="px-3.5 py-2.5 text-right">Qty</th>
+                      <th className="px-3.5 py-2.5 text-right">Nilai</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reportData.stockMovements.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-6 text-center text-[#4F4F4E]">
+                          Belum ada mutasi stok barang.
+                        </td>
+                      </tr>
+                    ) : (
+                      reportData.stockMovements.map((sm) => (
+                        <tr key={sm.id}>
+                          <td className="px-3.5 py-2.5">
+                            <span
+                              className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                sm.type === 'in'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-red-100 text-red-800'
+                              }`}
+                            >
+                              {sm.type === 'in' ? 'MASUK' : 'KELUAR'}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <div className="font-bold text-[#212120]">{sm.itemName}</div>
+                            <div className="text-[#4F4F4E]">
+                              {sm.note} · {new Date(sm.createdAt).toLocaleString('id-ID')}
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-bold tabular-nums">
+                            {sm.type === 'in' ? `+${sm.qty}` : `-${sm.qty}`}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-bold tabular-nums text-[#212120]">
+                            {formatRp(sm.qty * (sm.type === 'in' ? sm.buyPrice : sm.sellPrice))}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -1249,16 +2260,37 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               </button>
             </form>
 
-            {/* Upload Gambar QRIS Statis Milik GOR (PRD §5 Mode A) */}
+            {/* QRIS Statis Preview & Upload (Mode A — Terintegrasi Simulasi) */}
             <div className="mt-5 border-t border-[#212120]/15 pt-4">
-              <div className="text-xs font-bold text-[#212120]">
-                Gambar QRIS Statis GOR (Opsional)
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-[#212120]">
+                  QRIS Statis GOR (Tampil di Checkout Pemain)
+                </div>
+                <span className="bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                  Aktif · Terintegrasi
+                </span>
               </div>
-              <p className="mt-1 text-xs text-[#4F4F4E]">
-                Unggah gambar QRIS Statis milik GOR agar pemain dapat langsung memindai saat checkout Mode A.
-              </p>
-              <label className="mt-2.5 inline-flex cursor-pointer items-center gap-2 border border-[#212120]/25 bg-[#EFF0EC] px-3.5 py-2 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]">
-                Unggah Gambar QRIS Statis
+              <div className="mt-3 flex flex-col items-center border-2 border-[#212120] bg-[#FAFAFA] p-4 text-center">
+                <div className="font-display text-[10px] font-black uppercase tracking-widest text-[#212120]">
+                  QRIS STATIS · {workspace.tenant.name}
+                </div>
+                {workspace.paymentSettings.staticQrisUrl ? (
+                  <img
+                    src={workspace.paymentSettings.staticQrisUrl}
+                    alt="QRIS Statis GOR"
+                    className="mt-2 max-h-40 border border-[#212120]/20 bg-white p-2 object-contain"
+                  />
+                ) : (
+                  <div className="mt-2 border border-[#212120]/20 bg-white p-3">
+                    <QrCode className="h-28 w-28 text-[#212120]" />
+                  </div>
+                )}
+                <div className="mt-2 text-[11px] font-semibold text-[#4F4F4E]">
+                  NMID: ID102539{workspace.tenant.id.slice(-4).toUpperCase()} · Bebas Biaya Admin
+                </div>
+              </div>
+              <label className="mt-3 inline-flex cursor-pointer items-center gap-2 border border-[#212120]/25 bg-[#EFF0EC] px-3.5 py-2 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F]">
+                Ganti / Unggah Gambar QRIS Statis Sendiri
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
@@ -1266,32 +2298,40 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                   onChange={(e) => handleStaticQrisUpload(e.target.files?.[0] || null)}
                 />
               </label>
-              {workspace.paymentSettings.staticQrisUrl && (
-                <div className="mt-3">
-                  <img
-                    src={workspace.paymentSettings.staticQrisUrl}
-                    alt="QRIS Statis GOR"
-                    className="max-h-40 border border-[#212120]/20 bg-white p-2 object-contain"
-                  />
-                </div>
-              )}
             </div>
           </div>
 
-          {/* Mode B: Dynamic QRIS Sub-Account & Payouts */}
+          {/* Mode B: Dynamic QRIS Sub-Account & Payouts (Mayar.id Integrated Simulation) */}
           <div className="rounded-none border border-[#212120]/15 bg-white p-5 lg:col-span-6">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-blue-700">
-                  Mode B · Sub-Account Payment Gateway Berlisensi BI
+                  Mode B · Mayar.id QRIS Dinamis Otomatis
                 </div>
                 <h2 className="mt-1 text-base font-bold text-[#212120]">
-                  QRIS Dinamis Otomatis & Pencairan Dana
+                  QRIS Dinamis Otomatis &amp; Pencairan Dana
                 </h2>
               </div>
-              <span className="font-sans text-xs font-bold text-[#4F4F4E]">
-                KYC: {workspace.paymentSettings.kycStatus}
+              <span className="bg-[#212120] px-2.5 py-1 text-[10px] font-bold uppercase text-[#E0FF4F]">
+                Mayar.id · Simulasi Aktif
               </span>
+            </div>
+
+            {/* Integrated Mode B Dynamic QRIS Visual Preview */}
+            <div className="mt-4 flex flex-col items-center border-2 border-[#212120] bg-[#FAFAFA] p-4 text-center">
+              <div className="flex w-full items-center justify-between text-[10px] font-bold uppercase">
+                <span className="bg-[#212120] px-2 py-0.5 text-[#E0FF4F]">MAYAR.ID QRIS DINAMIS</span>
+                <span className="text-emerald-700">Webhook Auto-Lunas Aktif</span>
+              </div>
+              <div className="mt-3 border border-[#212120]/20 bg-white p-3">
+                <QrCode className="h-28 w-28 text-[#212120]" />
+              </div>
+              <div className="mt-2 text-sm font-extrabold tabular-nums text-[#212120]">
+                Contoh Nominal Otomatis: Rp97.500
+              </div>
+              <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
+                Sub-Account: {workspace.paymentSettings.pgSubaccountId || `MYR-SUB-${workspace.tenant.slug.toUpperCase()}`} · GOR Terima Bersih 100%
+              </div>
             </div>
 
             {workspace.paymentSettings.kycStatus !== 'verified' ? (
@@ -1721,103 +2761,665 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         </div>
       )}
 
-      {/* TAB 5: SUPER ADMIN PLATFORM */}
-      {tab === 'super_admin' && (
+      {/* TAB 5: SUPER ADMIN PLATFORM (Full Multi-Tenant, User/RBAC, Payment/Payout, Activation History) */}
+      {tab === 'super_admin' && superOverview && (
         <div className="mt-6 space-y-6">
+          {/* 4 Platform KPI Cards */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-none border border-[#212120]/15 bg-white p-4">
-              <div className="text-xs text-[#4F4F4E]">Total Tenant GOR Aktif</div>
-              <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#212120]">
-                {superOverview.stats.totalTenants}
+            <div className="border border-[#212120]/15 border-l-4 border-l-[#212120] bg-white p-4 shadow-xs">
+              <div className="text-xs font-medium text-[#4F4F4E]">Tenant GOR Aktif</div>
+              <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
+                {superOverview.stats.activeTenants} / {superOverview.stats.totalTenants}
+              </div>
+              <div className="mt-0.5 text-xs text-[#4F4F4E]">
+                {superOverview.stats.totalUsers} User ({superOverview.stats.totalPlayers} Pemain)
               </div>
             </div>
-            <div className="rounded-none border border-[#212120]/15 bg-white p-4">
-              <div className="text-xs text-[#4F4F4E]">MRR Langganan SaaS</div>
-              <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-emerald-700">
+            <div className="border border-[#212120]/15 border-l-4 border-l-emerald-600 bg-white p-4 shadow-xs">
+              <div className="text-xs font-medium text-[#4F4F4E]">MRR Langganan SaaS</div>
+              <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-emerald-700">
                 {formatRp(superOverview.stats.mrr)}
               </div>
-            </div>
-            <div className="rounded-none border border-[#212120]/15 bg-white p-4">
-              <div className="text-xs text-[#4F4F4E]">GMV QRIS Dinamis</div>
-              <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#212120]">
-                {formatRp(superOverview.stats.totalPgGmv)}
+              <div className="mt-0.5 text-xs text-[#4F4F4E]">
+                Fee Layanan: {formatRp(superOverview.stats.totalPlatformFee)}
               </div>
             </div>
-            <div className="rounded-none border border-[#212120]/15 bg-white p-4">
-              <div className="text-xs text-[#4F4F4E]">Antrean Verifikasi KYC</div>
-              <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-amber-700">
-                {superOverview.stats.pendingKycCount}
+            <div className="border border-[#212120]/15 border-l-4 border-l-[#00434A] bg-white p-4 shadow-xs">
+              <div className="text-xs font-medium text-[#4F4F4E]">GMV QRIS Dinamis</div>
+              <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
+                {formatRp(superOverview.stats.totalPgGmv)}
+              </div>
+              <div className="mt-0.5 text-xs text-[#4F4F4E]">
+                Total Payout: {formatRp(superOverview.stats.totalPayouts)}
+              </div>
+            </div>
+            <div className="border border-[#212120]/15 border-l-4 border-l-amber-500 bg-white p-4 shadow-xs">
+              <div className="text-xs font-medium text-[#4F4F4E]">Antrean Verifikasi KYC</div>
+              <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-amber-700">
+                {superOverview.stats.pendingKycCount} Tenant
+              </div>
+              <div className="mt-0.5 text-xs text-[#4F4F4E]">
+                Sub-Account QRIS Dinamis
               </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-none border border-[#212120]/15 bg-white">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
-                  <th className="px-4 py-3 font-semibold">Tenant GOR</th>
-                  <th className="px-4 py-3 font-semibold">Paket</th>
-                  <th className="px-4 py-3 font-semibold">Lapangan</th>
-                  <th className="px-4 py-3 font-semibold">Status KYC QRIS</th>
-                  <th className="px-4 py-3 text-right font-semibold">Aksi Verifikasi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {superOverview.tenantSummaries.map((item) => (
-                  <tr key={item.tenant.id}>
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-[#212120]">{item.tenant.name}</div>
-                      <div className="text-[#4F4F4E]">
-                        {item.tenant.city} · /{item.tenant.slug}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-semibold text-[#212120]">
-                      {item.plan.name} ({formatRp(item.plan.priceMonthly)})
-                    </td>
-                    <td className="px-4 py-3 font-sans tabular-nums text-[#212120]">
-                      {item.courtsCount} / {item.plan.maxCourts ?? '∞'}
-                    </td>
-                    <td className="px-4 py-3 font-semibold">
-                      {item.paymentSettings.kycStatus === 'verified' ? (
-                        <span className="text-emerald-700">Terverifikasi (Aktif)</span>
-                      ) : item.paymentSettings.kycStatus === 'pending' ? (
-                        <span className="text-amber-700">Menunggu Review</span>
-                      ) : (
-                        <span className="text-[#4F4F4E]">Mode Manual Saja</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {item.paymentSettings.kycStatus === 'pending' ? (
-                        <div className="inline-flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleVerifyKyc(item.tenant.id, true)}
-                            className="inline-flex items-center gap-1 rounded-none bg-emerald-700 px-3 py-1.5 font-bold text-white"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Setujui KYC
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleVerifyKyc(item.tenant.id, false)}
-                            className="rounded-none border border-[#212120]/25 px-3 py-1.5 font-semibold text-[#212120]"
-                          >
-                            Tolak
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          {/* Super Admin Sub-Navigation */}
+          <div className="flex flex-wrap gap-2 border-b border-[#212120]/15 pb-3">
+            {[
+              { id: 'tenants', label: `Kelola Tenant GOR (${superOverview.tenantSummaries.length})` },
+              { id: 'users', label: `User & Pemain RBAC (${superOverview.users.length})` },
+              { id: 'payments', label: `Pembayaran & Payout (${superOverview.payments.length})` },
+              { id: 'history', label: `Riwayat Aktivasi & Log (${superOverview.activationHistory.length})` },
+            ].map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() =>
+                  setSaSubTab(sub.id as 'tenants' | 'users' | 'payments' | 'history')
+                }
+                className={`px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
+                  saSubTab === sub.id
+                    ? 'bg-[#212120] text-[#E0FF4F]'
+                    : 'border border-[#212120]/20 bg-white text-[#212120] hover:bg-[#EFF0EC]'
+                }`}
+              >
+                {sub.label}
+              </button>
+            ))}
           </div>
+
+          {/* SUB-TAB A: KELOLA TENANT GOR & VERIFIKASI KYC */}
+          {saSubTab === 'tenants' && (
+            <div className="overflow-x-auto border border-[#212120]/15 bg-white">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                    <th className="px-4 py-3 font-semibold">Tenant GOR &amp; Owner</th>
+                    <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 font-semibold">Paket Langganan</th>
+                    <th className="px-4 py-3 font-semibold">Lapangan / Staf</th>
+                    <th className="px-4 py-3 font-semibold">KYC QRIS</th>
+                    <th className="px-4 py-3 text-right font-semibold">Aksi Admin</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {superOverview.tenantSummaries.map((item) => (
+                    <tr key={item.tenant.id}>
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-[#212120]">{item.tenant.name}</div>
+                        <div className="text-[#4F4F4E]">
+                          {item.tenant.city} · /{item.tenant.slug}
+                        </div>
+                        <div className="mt-0.5 text-[#00434A]">
+                          Owner: {item.ownerEmail || 'Belum ditautkan'} · Aktif s/d{' '}
+                          {item.tenant.subscriptionExpiresAt}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block px-2 py-1 text-xs font-bold ${
+                            item.tenant.isActive
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-red-100 text-red-800'
+                          }`}
+                        >
+                          {item.tenant.isActive ? 'Aktif' : 'Disuspend'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={item.tenant.subscriptionPlanId}
+                          onChange={(e) =>
+                            handleSaTenantUpdate(
+                              item.tenant.id,
+                              {
+                                subscriptionPlanId: e.target.value as
+                                  | 'starter'
+                                  | 'growth'
+                                  | 'pro',
+                              },
+                              `Paket ${item.tenant.name} diubah ke ${e.target.value.toUpperCase()}.`
+                            )
+                          }
+                          className="border border-[#212120]/25 bg-white px-2.5 py-1.5 text-xs font-bold text-[#212120]"
+                        >
+                          <option value="starter">Starter (Rp25rb)</option>
+                          <option value="growth">Growth (Rp50rb)</option>
+                          <option value="pro">Pro (Rp120rb)</option>
+                        </select>
+                      </td>
+                      <td className="px-4 py-3 font-sans tabular-nums text-[#212120]">
+                        {item.courtsCount}/{item.plan.maxCourts ?? '∞'} lap · {item.staffCount}{' '}
+                        staf
+                      </td>
+                      <td className="px-4 py-3 font-semibold">
+                        {item.paymentSettings.kycStatus === 'verified' ? (
+                          <span className="text-emerald-700">Terverifikasi</span>
+                        ) : item.paymentSettings.kycStatus === 'pending' ? (
+                          <span className="text-amber-700">Menunggu Review</span>
+                        ) : (
+                          <span className="text-[#4F4F4E]">Manual Saja</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSaTenantUpdate(
+                                item.tenant.id,
+                                { isActive: !item.tenant.isActive },
+                                item.tenant.isActive
+                                  ? `${item.tenant.name} disuspend.`
+                                  : `${item.tenant.name} diaktifkan kembali.`
+                              )
+                            }
+                            className={`px-2.5 py-1.5 font-bold ${
+                              item.tenant.isActive
+                                ? 'border border-red-300 text-red-700 hover:bg-red-50'
+                                : 'bg-emerald-700 text-white'
+                            }`}
+                          >
+                            {item.tenant.isActive ? 'Suspend' : 'Aktifkan'}
+                          </button>
+                          {item.paymentSettings.kycStatus === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyKyc(item.tenant.id, true)}
+                                className="inline-flex items-center gap-1 bg-emerald-700 px-2.5 py-1.5 font-bold text-white"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                ACC KYC
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyKyc(item.tenant.id, false)}
+                                className="border border-[#212120]/25 px-2.5 py-1.5 font-semibold text-[#212120]"
+                              >
+                                Tolak
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* SUB-TAB B: MANAGEMENT USER SEMUA LEVEL (FILTER BY TENANT + ROLE + CRUD) */}
+          {saSubTab === 'users' && (() => {
+            const tenantFilteredUsers = superOverview.users.filter((u) => {
+              if (saTenantFilter === 'all') return true;
+              if (saTenantFilter === 'global') {
+                return !u.tenantId && (u.bookedTenantIds || []).length === 0;
+              }
+              return (
+                u.tenantId === saTenantFilter ||
+                (u.bookedTenantIds || []).includes(saTenantFilter)
+              );
+            });
+
+            const displayedUsers = tenantFilteredUsers.filter((u) => {
+              if (saRoleFilter !== 'all' && u.role !== saRoleFilter) return false;
+              if (!saUserSearch.trim()) return true;
+              const q = saUserSearch.toLowerCase();
+              return (
+                u.name.toLowerCase().includes(q) ||
+                u.email.toLowerCase().includes(q) ||
+                (u.phoneWa || '').toLowerCase().includes(q)
+              );
+            });
+
+            return (
+              <div className="space-y-4">
+                {/* Filter Bar: Search + Filter Tenant GOR + Filter Level + Add User Button */}
+                <div className="space-y-3 border border-[#212120]/15 bg-white p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-1 flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={saUserSearch}
+                        onChange={(e) => setSaUserSearch(e.target.value)}
+                        placeholder="Cari nama, email, atau no. WhatsApp..."
+                        className="w-full max-w-xs border border-[#212120]/25 px-3 py-2 text-sm focus:border-[#212120] focus:outline-none"
+                      />
+                      <select
+                        value={saTenantFilter}
+                        onChange={(e) => setSaTenantFilter(e.target.value)}
+                        aria-label="Filter Berdasarkan Tenant GOR"
+                        className="border border-[#212120]/25 bg-white px-3 py-2 text-xs font-bold text-[#212120]"
+                      >
+                        <option value="all">Semua Tenant GOR ({superOverview.users.length} user)</option>
+                        <option value="global">Global / Tanpa Tenant</option>
+                        {superOverview.tenantSummaries.map((t) => (
+                          <option key={t.tenant.id} value={t.tenant.id}>
+                            Tenant: {t.tenant.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSaAddUserOpen((v) => !v)}
+                      className="inline-flex items-center gap-1.5 bg-[#212120] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#E0FF4F] hover:bg-[#00434A]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {saAddUserOpen ? 'Tutup Form' : 'Tambah User Baru'}
+                    </button>
+                  </div>
+
+                  {/* Role Level Filter Pills with Dynamic Counts */}
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[#212120]/10 pt-3">
+                    {[
+                      { id: 'all', label: 'Semua Level', count: tenantFilteredUsers.length },
+                      {
+                        id: 'super_admin',
+                        label: 'Super Admin',
+                        count: tenantFilteredUsers.filter((u) => u.role === 'super_admin').length,
+                      },
+                      {
+                        id: 'owner',
+                        label: 'Owner GOR',
+                        count: tenantFilteredUsers.filter((u) => u.role === 'owner').length,
+                      },
+                      {
+                        id: 'cashier',
+                        label: 'Kasir',
+                        count: tenantFilteredUsers.filter((u) => u.role === 'cashier').length,
+                      },
+                      {
+                        id: 'player',
+                        label: 'Pemain',
+                        count: tenantFilteredUsers.filter((u) => u.role === 'player').length,
+                      },
+                    ].map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setSaRoleFilter(r.id)}
+                        className={`px-3 py-1.5 text-xs font-bold ${
+                          saRoleFilter === r.id
+                            ? 'bg-[#212120] text-[#E0FF4F]'
+                            : 'bg-[#EFF0EC] text-[#212120] hover:bg-[#E3E4DF]'
+                        }`}
+                      >
+                        {r.label} ({r.count})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Collapsible Form Tambah User Baru (All Levels) */}
+                {saAddUserOpen && (
+                  <form
+                    onSubmit={handleSaCreateUser}
+                    className="grid grid-cols-1 gap-3 border-2 border-[#212120] bg-white p-5 text-sm sm:grid-cols-6"
+                  >
+                    <div className="sm:col-span-6 font-display text-xs font-black uppercase tracking-wider text-[#212120]">
+                      Tambah User Baru (Semua Level RBAC)
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nama Lengkap"
+                      value={saNewUserForm.name}
+                      onChange={(e) =>
+                        setSaNewUserForm({ ...saNewUserForm, name: e.target.value })
+                      }
+                      className="border border-[#212120]/25 px-3 py-2 sm:col-span-2"
+                    />
+                    <input
+                      type="email"
+                      required
+                      placeholder="Email (Gmail / Email Aktif)"
+                      value={saNewUserForm.email}
+                      onChange={(e) =>
+                        setSaNewUserForm({ ...saNewUserForm, email: e.target.value })
+                      }
+                      className="border border-[#212120]/25 px-3 py-2 sm:col-span-2"
+                    />
+                    <input
+                      type="tel"
+                      placeholder="No. WhatsApp (Opsional)"
+                      value={saNewUserForm.phoneWa}
+                      onChange={(e) =>
+                        setSaNewUserForm({ ...saNewUserForm, phoneWa: e.target.value })
+                      }
+                      className="border border-[#212120]/25 px-3 py-2 sm:col-span-2"
+                    />
+                    <input
+                      type="password"
+                      placeholder="Password Awal (min 6, opsional)"
+                      value={saNewUserForm.password}
+                      onChange={(e) =>
+                        setSaNewUserForm({ ...saNewUserForm, password: e.target.value })
+                      }
+                      className="border border-[#212120]/25 px-3 py-2 sm:col-span-2"
+                    />
+                    <select
+                      value={saNewUserForm.role}
+                      onChange={(e) =>
+                        setSaNewUserForm({
+                          ...saNewUserForm,
+                          role: e.target.value as 'player' | 'cashier' | 'owner' | 'super_admin',
+                        })
+                      }
+                      className="border border-[#212120]/25 bg-white px-3 py-2 text-xs font-bold sm:col-span-2"
+                    >
+                      <option value="player">Pemain (Player)</option>
+                      <option value="cashier">Kasir Lapangan</option>
+                      <option value="owner">Owner GOR</option>
+                      <option value="super_admin">Super Admin</option>
+                    </select>
+                    {saNewUserForm.role === 'owner' || saNewUserForm.role === 'cashier' ? (
+                      <select
+                        value={
+                          saNewUserForm.tenantId ||
+                          superOverview.tenantSummaries[0]?.tenant.id ||
+                          ''
+                        }
+                        onChange={(e) =>
+                          setSaNewUserForm({ ...saNewUserForm, tenantId: e.target.value })
+                        }
+                        className="border border-[#212120]/25 bg-white px-3 py-2 text-xs font-semibold sm:col-span-2"
+                      >
+                        {superOverview.tenantSummaries.map((t) => (
+                          <option key={t.tenant.id} value={t.tenant.id}>
+                            {t.tenant.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="flex items-center border border-[#212120]/15 bg-[#FAFAFA] px-3 py-2 text-xs text-[#4F4F4E] sm:col-span-2">
+                        Akses Global Lintas GOR
+                      </div>
+                    )}
+                    <div className="flex justify-end gap-2 sm:col-span-6">
+                      <button
+                        type="button"
+                        onClick={() => setSaAddUserOpen(false)}
+                        className="border border-[#212120]/25 px-4 py-2 text-xs font-bold text-[#212120]"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        className="bg-[#212120] px-5 py-2 text-xs font-bold uppercase tracking-wider text-[#E0FF4F]"
+                      >
+                        Simpan User Baru
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="overflow-x-auto border border-[#212120]/15 bg-white">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                        <th className="px-4 py-3 font-semibold">Nama &amp; Email</th>
+                        <th className="px-4 py-3 font-semibold">WhatsApp</th>
+                        <th className="px-4 py-3 font-semibold">Booking</th>
+                        <th className="px-4 py-3 font-semibold">Level / Peran</th>
+                        <th className="px-4 py-3 font-semibold">Tenant GOR</th>
+                        <th className="px-4 py-3 text-right font-semibold">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {displayedUsers.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-8 text-center text-[#4F4F4E]">
+                            Tidak ada user yang cocok dengan filter tenant/level yang dipilih.
+                          </td>
+                        </tr>
+                      ) : (
+                        displayedUsers.map((u) => (
+                          <tr key={u.id}>
+                            <td className="px-4 py-3">
+                              <div className="font-bold text-[#212120]">{u.name}</div>
+                              <div className="text-[#4F4F4E]">{u.email}</div>
+                            </td>
+                            <td className="px-4 py-3 tabular-nums text-[#212120]">
+                              {u.phoneWa || '—'}
+                            </td>
+                            <td className="px-4 py-3 font-bold tabular-nums text-[#212120]">
+                              {u.bookingsCount}x
+                            </td>
+                            <td className="px-4 py-3">
+                              <select
+                                value={u.role}
+                                onChange={(e) =>
+                                  handleSaUserRoleChange(
+                                    u.id,
+                                    e.target.value as
+                                      | 'player'
+                                      | 'cashier'
+                                      | 'owner'
+                                      | 'super_admin',
+                                    u.tenantId || superOverview.tenantSummaries[0]?.tenant.id
+                                  )
+                                }
+                                className="border border-[#212120]/25 bg-white px-2.5 py-1.5 text-xs font-bold text-[#212120]"
+                              >
+                                <option value="player">Pemain (Player)</option>
+                                <option value="cashier">Kasir Lapangan</option>
+                                <option value="owner">Owner GOR</option>
+                                <option value="super_admin">Super Admin</option>
+                              </select>
+                            </td>
+                            <td className="px-4 py-3">
+                              {u.role === 'owner' || u.role === 'cashier' ? (
+                                <select
+                                  value={u.tenantId || ''}
+                                  onChange={(e) =>
+                                    handleSaUserRoleChange(u.id, u.role, e.target.value)
+                                  }
+                                  className="border border-[#212120]/25 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#212120]"
+                                >
+                                  {superOverview.tenantSummaries.map((t) => (
+                                    <option key={t.tenant.id} value={t.tenant.id}>
+                                      {t.tenant.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span className="text-[#4F4F4E]">
+                                  {(u.bookedTenantIds || []).length > 0
+                                    ? `Main di ${u.bookedTenantIds.length} GOR`
+                                    : 'Global Lintas GOR'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              {currentUser?.id === u.id ? (
+                                <span className="text-[#4F4F4E]">Akun Anda</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaDeleteUser(u.id, u.name)}
+                                  className="border border-red-300 px-2.5 py-1 font-semibold text-red-700 hover:bg-red-50"
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* SUB-TAB C: MANAJEMEN PEMBAYARAN & PAYOUT PLATFORM */}
+          {saSubTab === 'payments' && (
+            <div className="space-y-6">
+              {/* Tenant Payouts */}
+              <div className="border border-[#212120]/15 bg-white">
+                <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
+                  Pencairan Dana (Payout) Sub-Account Tenant
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                        <th className="px-4 py-2.5">Tenant GOR</th>
+                        <th className="px-4 py-2.5">Rekening Tujuan</th>
+                        <th className="px-4 py-2.5">Nominal</th>
+                        <th className="px-4 py-2.5">Ref PG</th>
+                        <th className="px-4 py-2.5">Status</th>
+                        <th className="px-4 py-2.5 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {superOverview.payouts.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-6 text-center text-[#4F4F4E]">
+                            Belum ada pengajuan pencairan dana.
+                          </td>
+                        </tr>
+                      ) : (
+                        superOverview.payouts.map((po) => (
+                          <tr key={po.id}>
+                            <td className="px-4 py-3 font-bold text-[#212120]">
+                              {po.tenantName}
+                            </td>
+                            <td className="px-4 py-3 text-[#4F4F4E]">
+                              {po.bankName} {po.accountNumber} a.n. {po.accountHolder}
+                            </td>
+                            <td className="px-4 py-3 font-bold tabular-nums text-[#212120]">
+                              {formatRp(po.amount)}
+                            </td>
+                            <td className="px-4 py-3 font-mono text-[#4F4F4E]">
+                              {po.pgPayoutId}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-2 py-0.5 font-bold uppercase ${
+                                  po.status === 'completed'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {po.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSaPayoutStatus(
+                                    po.id,
+                                    po.status === 'completed' ? 'processing' : 'completed'
+                                  )
+                                }
+                                className="border border-[#212120]/25 px-2.5 py-1 font-bold text-[#212120] hover:bg-[#E0FF4F]"
+                              >
+                                {po.status === 'completed'
+                                  ? 'Tandai Proses'
+                                  : 'Tandai Selesai'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Platform Payment Transactions */}
+              <div className="border border-[#212120]/15 bg-white">
+                <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
+                  Monitoring Transaksi Pembayaran Lintas GOR
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                        <th className="px-4 py-2.5">Tenant GOR</th>
+                        <th className="px-4 py-2.5">Pelanggan</th>
+                        <th className="px-4 py-2.5">Metode</th>
+                        <th className="px-4 py-2.5">Nominal</th>
+                        <th className="px-4 py-2.5">Fee Platform</th>
+                        <th className="px-4 py-2.5">Verifikator</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {superOverview.payments.map((pay) => (
+                        <tr key={pay.id}>
+                          <td className="px-4 py-3 font-bold text-[#212120]">
+                            {pay.tenantName}
+                          </td>
+                          <td className="px-4 py-3 text-[#212120]">{pay.customerName}</td>
+                          <td className="px-4 py-3 uppercase text-[#4F4F4E]">
+                            {pay.method.replace('_', ' ')}
+                          </td>
+                          <td className="px-4 py-3 font-bold tabular-nums text-[#212120]">
+                            {formatRp(pay.amount)}
+                          </td>
+                          <td className="px-4 py-3 tabular-nums text-emerald-700">
+                            {formatRp(pay.convenienceFee)}
+                          </td>
+                          <td className="px-4 py-3 text-[#4F4F4E]">
+                            {pay.verifiedBy || pay.status}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SUB-TAB D: RIWAYAT AKTIVASI TENANT & AUDIT LOG PLATFORM */}
+          {saSubTab === 'history' && (
+            <div className="border border-[#212120]/15 bg-white">
+              <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-4 py-3 text-sm font-bold text-[#212120]">
+                Riwayat Aktivasi Tenant &amp; Log Administrasi Platform
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {superOverview.activationHistory.map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex flex-wrap items-start justify-between gap-4 px-4 py-3"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="bg-[#212120] px-2 py-0.5 text-[10px] font-bold uppercase text-[#E0FF4F]">
+                          {log.action}
+                        </span>
+                        <span className="font-bold text-[#212120]">{log.tenantName}</span>
+                        <span className="text-[#4F4F4E]">oleh {log.actorName}</span>
+                      </div>
+                      <p className="mt-1 text-[#212120]">{log.detail}</p>
+                    </div>
+                    <span className="shrink-0 tabular-nums text-[#4F4F4E]">
+                      {new Date(log.createdAt).toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
         </div>
       </div>
+
+      <ConfirmDialog
+        state={confirmState}
+        busy={confirmBusy}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={runConfirm}
+      />
     </div>
   );
 };
