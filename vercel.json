@@ -7,8 +7,8 @@
       "maxDuration": 30
     }
   },
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/((?!api/|assets/|src/).*)", "destination": "/index.html" }
-  ]
+    "rewrites": [
+      { "source": "/api/(.*)", "destination": "/api/index" },
+      { "source": "/((?!api/|assets/|src/|og-cover\\.jpg|favicon\\.svg|robots\\.txt|sitemap\\.xml).*)", "destination": "/index.html" }
+    ]
 }
