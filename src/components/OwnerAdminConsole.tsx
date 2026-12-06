@@ -51,8 +51,22 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
 }) => {
   const [tab, setTab] = useState<ConsoleTab>('courts');
   const [saSubTab, setSaSubTab] = useState<
-    'tenants' | 'users' | 'payments' | 'history'
-  >('tenants');
+    'reports' | 'tenants' | 'users' | 'payments' | 'history'
+  >('reports');
+  const todayIsoLocal = new Date().toISOString().slice(0, 10);
+  const [saReportMode, setSaReportMode] = useState<'daily' | 'monthly' | 'range'>('monthly');
+  const [saReportDate, setSaReportDate] = useState(todayIsoLocal);
+  const [saReportMonth, setSaReportMonth] = useState(todayIsoLocal.slice(0, 7));
+  const [saReportStart, setSaReportStart] = useState(`${todayIsoLocal.slice(0, 7)}-01`);
+  const [saReportEnd, setSaReportEnd] = useState(todayIsoLocal);
+  const [saBillingFilter, setSaBillingFilter] = useState<
+    'all' | 'overdue' | 'expiring_soon' | 'active' | 'suspended'
+  >('all');
+  const [saReportSearch, setSaReportSearch] = useState('');
+  const [saReport, setSaReport] = useState<Awaited<
+    ReturnType<typeof api.getSuperAdminReports>
+  > | null>(null);
+  const [saReportLoading, setSaReportLoading] = useState(false);
   const [saUserSearch, setSaUserSearch] = useState('');
   const [saRoleFilter, setSaRoleFilter] = useState<string>('all');
   const [saTenantFilter, setSaTenantFilter] = useState<string>('all');
@@ -270,6 +284,116 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       setTab('courts');
     }
   }, [isSuperAdminOrDemo, tab]);
+
+  const loadSaReport = async () => {
+    if (!isSuperAdminOrDemo) return;
+    setSaReportLoading(true);
+    try {
+      const res = await api.getSuperAdminReports({
+        mode: saReportMode,
+        date: saReportDate,
+        month: saReportMonth,
+        startDate: saReportStart,
+        endDate: saReportEnd,
+      });
+      setSaReport(res);
+    } catch (err) {
+      flashError(err, 'Gagal memuat laporan platform Super Admin.');
+    } finally {
+      setSaReportLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'super_admin' && isSuperAdminOrDemo) {
+      loadSaReport();
+    }
+  }, [tab, saSubTab, saReportMode, saReportDate, saReportMonth, saReportStart, saReportEnd, isSuperAdminOrDemo]);
+
+  const handleSaExtendTenant = (tenantId: string, tenantName: string, days = 30) => {
+    askConfirm({
+      title: `Perpanjang Langganan +${days} Hari`,
+      message: `Perpanjang masa aktif langganan SaaS "${tenantName}" selama +${days} hari dan aktifkan tenant?`,
+      confirmLabel: `Ya, Perpanjang +${days} Hari`,
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await api.superAdminUpdateTenant(tenantId, { extendDays: days });
+          await Promise.all([loadAll(), loadSaReport()]);
+          flash(`Masa aktif ${tenantName} berhasil diperpanjang +${days} hari.`);
+        } catch (err) {
+          flashError(err, 'Gagal memperpanjang masa aktif tenant.');
+        }
+      },
+    });
+  };
+
+  const handleExportSaReportCsv = () => {
+    if (!saReport) return;
+    const header =
+      'Tenant GOR,Kota,Owner,Paket,Harga/Bulan,Status Aktivasi,Masa Aktif S/D,Sisa Hari,Status KYC Sub-Account,Transaksi Periode,GMV QRIS,Biaya Layanan Sub-Account,Pendapatan SaaS Periode,Total Kontribusi';
+    const rows = saReport.tenantReports.map((r) =>
+      [
+        `"${r.tenantName.replace(/"/g, '""')}"`,
+        `"${r.city}"`,
+        r.ownerEmail || '-',
+        r.planName,
+        r.planPriceMonthly,
+        r.billingStatus.toUpperCase(),
+        r.subscriptionExpiresAt,
+        r.daysRemaining,
+        r.kycStatus.toUpperCase(),
+        r.periodTxCount,
+        r.periodPgGmv,
+        r.periodSubAccountFee,
+        r.periodSaasRevenue,
+        r.periodTotalContribution,
+      ].join(',')
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan-platform-${saReport.filter.rangeStart}_sd_${saReport.filter.rangeEnd}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    flash('Laporan platform Super Admin berhasil diunduh (CSV).');
+  };
+
+  const handleExportSaReportExcel = () => {
+    if (!saReport) return;
+    const html = `<!doctype html><html><head><meta charset="utf-8" /></head><body>
+      <h2>Laporan Platform SmashCourt (${saReport.filter.rangeStart} s/d ${saReport.filter.rangeEnd})</h2>
+      <p>Pendapatan SaaS: ${formatRp(saReport.financialSummary.saasRevenue)} | Biaya Layanan Sub-Account: ${formatRp(saReport.financialSummary.subAccountFeeRevenue)} | Total Pendapatan Platform: ${formatRp(saReport.financialSummary.totalPlatformIncome)} | GMV QRIS: ${formatRp(saReport.financialSummary.pgGmv)}</p>
+      <table border="1" cellspacing="0" cellpadding="6">
+        <thead><tr>
+          <th>Tenant GOR</th><th>Kota</th><th>Owner</th><th>Paket</th><th>Tarif/Bulan</th><th>Status</th><th>Aktif s/d</th><th>Sisa Hari</th><th>KYC Sub-Account</th><th>GMV QRIS</th><th>Fee Sub-Account</th><th>SaaS Periode</th><th>Total Kontribusi</th>
+        </tr></thead>
+        <tbody>
+          ${saReport.tenantReports
+            .map(
+              (r) => `<tr>
+              <td>${r.tenantName}</td><td>${r.city}</td><td>${r.ownerEmail || '-'}</td><td>${r.planName}</td>
+              <td>${r.planPriceMonthly}</td><td>${r.billingStatus.toUpperCase()}</td><td>${r.subscriptionExpiresAt}</td>
+              <td>${r.daysRemaining}</td><td>${r.kycStatus.toUpperCase()}</td><td>${r.periodPgGmv}</td>
+              <td>${r.periodSubAccountFee}</td><td>${r.periodSaasRevenue}</td><td>${r.periodTotalContribution}</td>
+            </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </body></html>`;
+    const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan-platform-${saReport.filter.rangeStart}_sd_${saReport.filter.rangeEnd}.xls`;
+    a.click();
+    URL.revokeObjectURL(url);
+    flash('Laporan platform Super Admin berhasil diunduh (Excel .xls).');
+  };
 
   useEffect(() => {
     loadAll();
@@ -3206,6 +3330,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
           {/* Super Admin Sub-Navigation */}
           <div className="flex flex-wrap gap-2 border-b border-[#212120]/15 pb-3">
             {[
+              { id: 'reports', label: 'Laporan Platform & Langganan' },
               { id: 'tenants', label: `Kelola Tenant GOR (${superOverview.tenantSummaries.length})` },
               { id: 'users', label: `User & Pemain RBAC (${superOverview.users.length})` },
               { id: 'payments', label: `Pembayaran & Payout (${superOverview.payments.length})` },
@@ -3215,7 +3340,9 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 key={sub.id}
                 type="button"
                 onClick={() =>
-                  setSaSubTab(sub.id as 'tenants' | 'users' | 'payments' | 'history')
+                  setSaSubTab(
+                    sub.id as 'reports' | 'tenants' | 'users' | 'payments' | 'history'
+                  )
                 }
                 className={`px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
                   saSubTab === sub.id
@@ -3227,6 +3354,427 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               </button>
             ))}
           </div>
+
+          {/* SUB-TAB 0: LAPORAN PLATFORM, PENDAPATAN SAAS, FEE SUB-ACCOUNT & STATUS LANGGANAN */}
+          {saSubTab === 'reports' && (
+            <div className="space-y-6">
+              {/* Filter Bar: Harian / Bulanan / Range Periode + Export */}
+              <div className="border border-[#212120]/15 bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
+                      Filter Periode:
+                    </span>
+                    {(
+                      [
+                        { id: 'daily', label: 'Harian' },
+                        { id: 'monthly', label: 'Bulanan' },
+                        { id: 'range', label: 'Range Periode' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setSaReportMode(m.id)}
+                        className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${
+                          saReportMode === m.id
+                            ? 'bg-[#212120] text-[#E0FF4F]'
+                            : 'border border-[#212120]/25 bg-white text-[#212120] hover:bg-[#EFF0EC]'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {saReportMode === 'daily' && (
+                      <input
+                        type="date"
+                        value={saReportDate}
+                        onChange={(e) => setSaReportDate(e.target.value)}
+                        className="border border-[#212120]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#212120]"
+                      />
+                    )}
+                    {saReportMode === 'monthly' && (
+                      <input
+                        type="month"
+                        value={saReportMonth}
+                        onChange={(e) => setSaReportMonth(e.target.value)}
+                        className="border border-[#212120]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#212120]"
+                      />
+                    )}
+                    {saReportMode === 'range' && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <input
+                          type="date"
+                          value={saReportStart}
+                          onChange={(e) => setSaReportStart(e.target.value)}
+                          className="border border-[#212120]/25 bg-white px-2.5 py-1.5 font-bold text-[#212120]"
+                        />
+                        <span className="font-bold text-[#4F4F4E]">s/d</span>
+                        <input
+                          type="date"
+                          value={saReportEnd}
+                          onChange={(e) => setSaReportEnd(e.target.value)}
+                          className="border border-[#212120]/25 bg-white px-2.5 py-1.5 font-bold text-[#212120]"
+                        />
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={loadSaReport}
+                      disabled={saReportLoading}
+                      className="inline-flex items-center gap-1.5 border border-[#212120]/25 bg-[#EFF0EC] px-3 py-1.5 text-xs font-bold text-[#212120] hover:bg-[#E0FF4F] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${saReportLoading ? 'animate-spin' : ''}`} />
+                      Refresh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportSaReportCsv}
+                      disabled={!saReport}
+                      className="inline-flex items-center gap-1.5 border border-[#212120]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#212120] hover:bg-[#EFF0EC] disabled:opacity-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportSaReportExcel}
+                      disabled={!saReport}
+                      className="inline-flex items-center gap-1.5 bg-[#212120] px-3 py-1.5 text-xs font-bold text-[#E0FF4F] hover:bg-[#00434A] disabled:opacity-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Excel (.xls)
+                    </button>
+                  </div>
+                </div>
+
+                {saReport && (
+                  <p className="mt-2.5 text-xs text-[#4F4F4E]">
+                    Menampilkan periode{' '}
+                    <strong className="text-[#212120]">
+                      {saReport.filter.rangeStart} s/d {saReport.filter.rangeEnd}
+                    </strong>{' '}
+                    ({saReport.filter.daysInPeriod} hari · {saReport.financialSummary.transactionCount}{' '}
+                    transaksi terverifikasi).
+                  </p>
+                )}
+              </div>
+
+              {saReport && (
+                <>
+                  {/* 4 Financial KPI Cards for Selected Period */}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="border border-[#212120]/15 border-l-4 border-l-emerald-600 bg-white p-4">
+                      <div className="text-xs font-medium text-[#4F4F4E]">
+                        Pendapatan Langganan SaaS
+                      </div>
+                      <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-emerald-700">
+                        {formatRp(saReport.financialSummary.saasRevenue)}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
+                        MRR Aktif: {formatRp(saReport.financialSummary.mrr)}/bulan
+                      </div>
+                    </div>
+                    <div className="border border-[#212120]/15 border-l-4 border-l-[#00434A] bg-white p-4">
+                      <div className="text-xs font-medium text-[#4F4F4E]">
+                        Biaya Layanan Sub-Account
+                      </div>
+                      <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#00434A]">
+                        {formatRp(saReport.financialSummary.subAccountFeeRevenue)}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
+                        {saReport.tenantCounts.verifiedSubAccount} Sub-Account aktif ·{' '}
+                        {saReport.tenantCounts.pendingKyc} pending KYC
+                      </div>
+                    </div>
+                    <div className="border border-[#212120]/15 border-l-4 border-l-[#212120] bg-white p-4">
+                      <div className="text-xs font-medium text-[#4F4F4E]">
+                        Total Pendapatan Platform
+                      </div>
+                      <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
+                        {formatRp(saReport.financialSummary.totalPlatformIncome)}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
+                        SaaS + Biaya Layanan Sub-Account
+                      </div>
+                    </div>
+                    <div className="border border-[#212120]/15 border-l-4 border-l-amber-500 bg-white p-4">
+                      <div className="text-xs font-medium text-[#4F4F4E]">
+                        GMV QRIS Dinamis &amp; Payout
+                      </div>
+                      <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums text-[#212120]">
+                        {formatRp(saReport.financialSummary.pgGmv)}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#4F4F4E]">
+                        Payout dicairkan: {formatRp(saReport.financialSummary.payoutTotal)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 5 Clickable Tenant Activation & Overdue Status Cards */}
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                    {(
+                      [
+                        {
+                          id: 'all',
+                          label: 'Total Tenant / GOR',
+                          count: saReport.tenantCounts.total,
+                          accent: 'border-l-[#212120] text-[#212120]',
+                        },
+                        {
+                          id: 'active',
+                          label: 'Aktif Normal',
+                          count: saReport.tenantCounts.active,
+                          accent: 'border-l-emerald-600 text-emerald-700',
+                        },
+                        {
+                          id: 'expiring_soon',
+                          label: 'Akan Berakhir (≤7h)',
+                          count: saReport.tenantCounts.expiringSoon,
+                          accent: 'border-l-amber-500 text-amber-700',
+                        },
+                        {
+                          id: 'overdue',
+                          label: 'Lewat Pembayaran',
+                          count: saReport.tenantCounts.overdue,
+                          accent: 'border-l-red-600 text-red-700',
+                        },
+                        {
+                          id: 'suspended',
+                          label: 'Disuspend',
+                          count: saReport.tenantCounts.suspended,
+                          accent: 'border-l-slate-500 text-slate-600',
+                        },
+                      ] as const
+                    ).map((card) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => setSaBillingFilter(card.id)}
+                        className={`border border-[#212120]/15 border-l-4 p-3.5 text-left transition-colors ${
+                          card.accent
+                        } ${
+                          saBillingFilter === card.id
+                            ? 'bg-[#E0FF4F]/35 ring-1 ring-[#212120]'
+                            : 'bg-white hover:bg-[#FAFAFA]'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#4F4F4E]">
+                          {card.label}
+                        </div>
+                        <div className="mt-1 font-sans text-2xl font-extrabold tabular-nums">
+                          {card.count}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Tabel Monitoring Status Aktivasi, Masa Langganan, Overdue & Kontribusi per Tenant */}
+                  <div className="border border-[#212120]/15 bg-white">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3.5">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#212120]">
+                          Monitoring Tenant, Masa Aktif Langganan &amp; Pendapatan per GOR
+                        </h3>
+                        <p className="text-xs text-[#4F4F4E]">
+                          Diurutkan otomatis dari tenant yang lewat pembayaran / segera berakhir.
+                        </p>
+                      </div>
+                      <input
+                        type="text"
+                        value={saReportSearch}
+                        onChange={(e) => setSaReportSearch(e.target.value)}
+                        placeholder="Cari nama GOR, kota, atau owner..."
+                        className="w-full border border-[#212120]/25 bg-white px-3 py-1.5 text-xs sm:w-64"
+                      />
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                            <th className="px-4 py-3 font-semibold">Tenant GOR &amp; Owner</th>
+                            <th className="px-4 py-3 font-semibold">Paket SaaS</th>
+                            <th className="px-4 py-3 font-semibold">Status &amp; Masa Aktif</th>
+                            <th className="px-4 py-3 font-semibold">Sub-Account</th>
+                            <th className="px-4 py-3 text-right font-semibold">SaaS + Fee Periode</th>
+                            <th className="px-4 py-3 text-right font-semibold">Aksi Cepat</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {saReport.tenantReports
+                            .filter((r) => {
+                              if (saBillingFilter !== 'all' && r.billingStatus !== saBillingFilter) {
+                                return false;
+                              }
+                              const q = saReportSearch.trim().toLowerCase();
+                              if (!q) return true;
+                              return (
+                                r.tenantName.toLowerCase().includes(q) ||
+                                r.city.toLowerCase().includes(q) ||
+                                (r.ownerEmail || '').toLowerCase().includes(q)
+                              );
+                            })
+                            .map((r) => (
+                              <tr key={r.tenantId}>
+                                <td className="px-4 py-3">
+                                  <div className="font-bold text-[#212120]">{r.tenantName}</div>
+                                  <div className="text-[#4F4F4E]">
+                                    {r.city} · {r.courtsCount} lap · {r.ownerEmail || 'Tanpa owner'}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <div className="font-bold text-[#212120]">{r.planName}</div>
+                                  <div className="font-sans tabular-nums text-[#4F4F4E]">
+                                    {formatRp(r.planPriceMonthly)}/bln
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <span
+                                    className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                      r.billingStatus === 'overdue'
+                                        ? 'bg-red-100 text-red-800'
+                                        : r.billingStatus === 'expiring_soon'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : r.billingStatus === 'suspended'
+                                        ? 'bg-slate-200 text-slate-700'
+                                        : 'bg-emerald-100 text-emerald-800'
+                                    }`}
+                                  >
+                                    {r.billingStatus === 'overdue'
+                                      ? `Lewat ${Math.abs(r.daysRemaining)} hari`
+                                      : r.billingStatus === 'expiring_soon'
+                                      ? `Berakhir ${r.daysRemaining} hari lagi`
+                                      : r.billingStatus === 'suspended'
+                                      ? 'Disuspend'
+                                      : `Aktif (${r.daysRemaining} hari)`}
+                                  </span>
+                                  <div className="mt-1 font-mono text-[11px] text-[#4F4F4E]">
+                                    s/d {r.subscriptionExpiresAt}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <div className="font-semibold">
+                                    {r.kycStatus === 'verified' ? (
+                                      <span className="text-emerald-700">Verified</span>
+                                    ) : r.kycStatus === 'pending' ? (
+                                      <span className="text-amber-700">Pending KYC</span>
+                                    ) : (
+                                      <span className="text-[#4F4F4E]">Manual</span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-[#4F4F4E]">
+                                    GMV: {formatRp(r.periodPgGmv)}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-right font-sans tabular-nums">
+                                  <div className="font-extrabold text-[#212120]">
+                                    {formatRp(r.periodTotalContribution)}
+                                  </div>
+                                  <div className="text-[11px] text-[#4F4F4E]">
+                                    SaaS {formatRp(r.periodSaasRevenue)} · Fee{' '}
+                                    {formatRp(r.periodSubAccountFee)}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <div className="inline-flex flex-wrap justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleSaExtendTenant(r.tenantId, r.tenantName, 30)
+                                      }
+                                      className="bg-[#212120] px-2.5 py-1 text-[11px] font-bold text-[#E0FF4F] hover:bg-[#00434A]"
+                                    >
+                                      +30 Hari
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleSaTenantUpdate(
+                                          r.tenantId,
+                                          { isActive: !r.isActive },
+                                          r.isActive
+                                            ? `${r.tenantName} disuspend.`
+                                            : `${r.tenantName} diaktifkan kembali.`
+                                        )
+                                      }
+                                      className={`px-2.5 py-1 text-[11px] font-bold ${
+                                        r.isActive
+                                          ? 'border border-red-300 text-red-700 hover:bg-red-50'
+                                          : 'bg-emerald-700 text-white'
+                                      }`}
+                                    >
+                                      {r.isActive ? 'Suspend' : 'Aktifkan'}
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Tabel Rekap Harian Transaksi & Biaya Layanan Sub-Account */}
+                  <div className="border border-[#212120]/15 bg-white">
+                    <div className="border-b border-[#212120]/15 bg-[#EFF0EC] px-5 py-3 text-sm font-bold text-[#212120]">
+                      Rincian Harian Transaksi &amp; Biaya Layanan Sub-Account ({saReport.filter.rangeStart} s/d {saReport.filter.rangeEnd})
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-[#212120]/15 bg-[#212120] text-white">
+                            <th className="px-4 py-2.5 font-semibold">Tanggal</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">Transaksi</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">GMV QRIS</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">Biaya Layanan Sub-Account</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">Estimasi SaaS/Hari</th>
+                            <th className="px-4 py-2.5 text-right font-semibold">Payout Dicairkan</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {saReport.dailyBreakdown.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="px-4 py-6 text-center text-[#4F4F4E]">
+                                Belum ada transaksi pembayaran pada periode yang dipilih.
+                              </td>
+                            </tr>
+                          ) : (
+                            saReport.dailyBreakdown.map((d) => (
+                              <tr key={d.date}>
+                                <td className="px-4 py-2.5 font-mono font-bold text-[#212120]">
+                                  {d.date}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-sans tabular-nums">
+                                  {d.txCount}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-sans tabular-nums">
+                                  {formatRp(d.pgGmv)}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-sans font-bold tabular-nums text-[#00434A]">
+                                  {formatRp(d.subAccountFee)}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-sans tabular-nums text-emerald-700">
+                                  {formatRp(d.estimatedSaasDaily)}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-sans tabular-nums text-[#4F4F4E]">
+                                  {formatRp(d.payoutAmount)}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* SUB-TAB A: KELOLA TENANT GOR & VERIFIKASI KYC */}
           {saSubTab === 'tenants' && (

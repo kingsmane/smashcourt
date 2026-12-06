@@ -6,6 +6,8 @@ import {
   Minus,
   MonitorPlay,
   Plus,
+  Printer,
+  Search,
   ShoppingBag,
   Trash2,
   Users,
@@ -18,6 +20,7 @@ import {
   formatRp,
 } from '../lib/api';
 import { ConfirmDialog, type ConfirmDialogState } from './ConfirmDialog';
+import { PosReceiptModal, type PosReceiptData } from './PosReceiptModal';
 import type { Booking, BookingType, Court, Player, PriceQuote } from '../types';
 
 interface CashierMatrixWorkspaceProps {
@@ -86,11 +89,15 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
   const [cashierTab, setCashierTab] = useState<'courts' | 'pos'>('courts');
   const [posMode, setPosMode] = useState<'linked' | 'standalone'>('linked');
+  const [posSearch, setPosSearch] = useState('');
+  const [posCategoryFilter, setPosCategoryFilter] = useState('all');
   const [standaloneCart, setStandaloneCart] = useState<
     Array<{ itemId: string; name: string; unit: string; price: number; qty: number }>
   >([]);
   const [standaloneBuyer, setStandaloneBuyer] = useState('');
   const [standaloneMethod, setStandaloneMethod] = useState('cash');
+  const [receiptModal, setReceiptModal] = useState<PosReceiptData | null>(null);
+  const [lastStandaloneReceipt, setLastStandaloneReceipt] = useState<PosReceiptData | null>(null);
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payMethod, setPayMethod] = useState<string>('cash');
   const [splitCount, setSplitCount] = useState<number>(4);
@@ -342,9 +349,59 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
     setStandaloneCart((prev) => prev.filter((c) => c.itemId !== itemId));
   };
 
+  const openBookingReceipt = (b: Booking) => {
+    if (!workspace) return;
+    const courtName = workspace.courts.find((c) => c.id === b.courtId)?.name || b.courtId;
+    const courtNet = Math.max(0, b.baseAmount - b.discountAmount) + b.convenienceFee;
+    const remaining = Math.max(0, b.totalAmount - b.paidAmount);
+    setReceiptModal({
+      receiptNo: b.id.toUpperCase(),
+      printedAt: new Date().toLocaleString('id-ID', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }),
+      tenantName: workspace.tenant.name,
+      tenantAddress: workspace.tenant.address,
+      tenantCity: workspace.tenant.city,
+      tenantWhatsapp: workspace.tenant.whatsappNumber,
+      cashierName: currentUser?.name || 'Kasir GOR',
+      customerName: b.customerName,
+      paymentMethod: b.paymentMethod || payMethod || 'cash',
+      statusLabel:
+        remaining === 0 ? 'LUNAS' : b.status === 'waiting_confirmation' ? 'CEK TRANSFER' : 'DP',
+      courtSection: {
+        courtName,
+        date: b.date,
+        timeRange: formatHourRange(b.startHour, b.endHour),
+        baseAmount: b.baseAmount,
+        discountAmount: b.discountAmount,
+        voucherCode: b.voucherCode,
+        convenienceFee: b.convenienceFee,
+        courtPaidOff: b.paidAmount >= courtNet,
+      },
+      posItems: b.openBillItems.map((ob) => ({
+        name: ob.itemName,
+        qty: ob.qty,
+        unitPrice: ob.unitPrice,
+        subtotal: ob.subtotal,
+      })),
+      totalAmount: b.totalAmount,
+      paidAmount: b.paidAmount,
+      remainingAmount: remaining,
+    });
+  };
+
   const handleStandaloneCheckout = () => {
     if (!workspace || standaloneCart.length === 0) return;
     const total = standaloneCart.reduce((s, c) => s + c.price * c.qty, 0);
+    const snapshotItems = standaloneCart.map((c) => ({
+      name: c.name,
+      qty: c.qty,
+      unitPrice: c.price,
+      subtotal: c.price * c.qty,
+    }));
+    const snapshotBuyer = standaloneBuyer.trim() || 'Pembeli Kantin Walk-in';
+    const snapshotMethod = standaloneMethod;
     askConfirm({
       title: 'Konfirmasi Bayar POS Langsung',
       message: `Proses pembayaran POS kantin sebesar ${formatRp(
@@ -355,11 +412,33 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
       onConfirm: async () => {
         setPosUpgradePrompt(null);
         try {
-          await api.posStandaloneCheckout(workspace.tenant.id, {
+          const res = await api.posStandaloneCheckout(workspace.tenant.id, {
             items: standaloneCart.map((c) => ({ itemId: c.itemId, qty: c.qty })),
-            paymentMethod: standaloneMethod,
-            customerName: standaloneBuyer.trim() || undefined,
+            paymentMethod: snapshotMethod,
+            customerName: snapshotBuyer,
           });
+          const nextReceipt: PosReceiptData = {
+            receiptNo: res.receipt.id.toUpperCase(),
+            printedAt: new Date().toLocaleString('id-ID', {
+              dateStyle: 'short',
+              timeStyle: 'short',
+            }),
+            tenantName: workspace.tenant.name,
+            tenantAddress: workspace.tenant.address,
+            tenantCity: workspace.tenant.city,
+            tenantWhatsapp: workspace.tenant.whatsappNumber,
+            cashierName: currentUser?.name || 'Kasir Kantin',
+            customerName: snapshotBuyer,
+            paymentMethod: snapshotMethod,
+            statusLabel: 'LUNAS',
+            courtSection: null,
+            posItems: snapshotItems,
+            totalAmount: total,
+            paidAmount: total,
+            remainingAmount: 0,
+          };
+          setLastStandaloneReceipt(nextReceipt);
+          setReceiptModal(nextReceipt);
           setStandaloneCart([]);
           setStandaloneBuyer('');
           await loadWorkspace();
@@ -721,7 +800,9 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
             type="button"
             onClick={() => {
               setCashierTab('pos');
-              if (!activeBookingId && workspace.bookings[0]) {
+              if (workspace.bookings.length === 0) {
+                setPosMode('standalone');
+              } else if (!activeBookingId && workspace.bookings[0]) {
                 setActiveBookingId(workspace.bookings[0].id);
               }
             }}
@@ -1419,6 +1500,15 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                             </button>
                           </div>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() => openBookingReceipt(activeBooking)}
+                          className="mt-2.5 flex w-full items-center justify-center gap-2 border border-[#212120]/30 bg-white px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#212120] hover:bg-[#EFF0EC]"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Cetak Struk POS (58mm / 80mm)
+                        </button>
                       </div>
                     </>
                   );
@@ -1469,50 +1559,131 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                 Belum ada produk kantin. Tambahkan produk di{' '}
                 <strong>Dasbor Pemilik → Kantin (POS)</strong>.
               </div>
-            ) : (
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {workspace.posItems.map((item) => {
-                  const outOfStock = item.stock <= 0;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 border border-[#212120]/15 bg-[#FAFAFA] p-3.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold text-[#212120]">
-                          {item.name}
-                        </div>
-                        <div className="mt-0.5 text-xs text-[#4F4F4E]">
-                          Stok:{' '}
-                          <strong className={outOfStock ? 'text-red-700' : 'text-[#212120]'}>
-                            {item.stock} {item.unit}
-                          </strong>
-                        </div>
-                        <div className="mt-1 font-sans text-sm font-extrabold tabular-nums text-[#00434A]">
-                          {formatRp(item.price)}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={outOfStock || (posMode === 'linked' && !activeBooking)}
-                        onClick={() =>
-                          posMode === 'linked'
-                            ? handleAddPosItem(item.id)
-                            : handleAddToStandaloneCart(item.id)
-                        }
-                        className="inline-flex shrink-0 items-center gap-1 bg-[#212120] px-3 py-2 text-xs font-bold text-[#E0FF4F] hover:bg-[#00434A] disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Tambah
-                      </button>
+            ) : (() => {
+              const categories = Array.from(
+                new Set(workspace.posItems.map((i) => i.category).filter(Boolean))
+              );
+              const q = posSearch.trim().toLowerCase();
+              const filteredPosItems = workspace.posItems.filter((item) => {
+                if (posCategoryFilter !== 'all' && item.category !== posCategoryFilter) {
+                  return false;
+                }
+                if (!q) return true;
+                return (
+                  item.name.toLowerCase().includes(q) ||
+                  item.category.toLowerCase().includes(q) ||
+                  item.unit.toLowerCase().includes(q)
+                );
+              });
+
+              return (
+                <>
+                  {/* Search & Category Filter for POS Catalog */}
+                  <div className="mt-3 space-y-2.5">
+                    <div className="relative flex items-center">
+                      <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#4F4F4E]" />
+                      <input
+                        type="text"
+                        value={posSearch}
+                        onChange={(e) => setPosSearch(e.target.value)}
+                        placeholder="Cari produk kantin (nama, kategori, satuan)..."
+                        className="w-full border border-[#212120]/25 bg-[#FAFAFA] py-2 pr-8 pl-9 text-xs text-[#212120] focus:border-[#212120] focus:bg-white focus:outline-none"
+                      />
+                      {posSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setPosSearch('')}
+                          aria-label="Hapus pencarian"
+                          className="absolute right-2.5 p-0.5 text-[#4F4F4E] hover:text-[#212120]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
-            )}
+
+                    {categories.length > 1 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPosCategoryFilter('all')}
+                          className={`px-2.5 py-1 text-[11px] font-bold uppercase ${
+                            posCategoryFilter === 'all'
+                              ? 'bg-[#212120] text-[#E0FF4F]'
+                              : 'border border-[#212120]/20 bg-white text-[#212120] hover:bg-[#EFF0EC]'
+                          }`}
+                        >
+                          Semua ({workspace.posItems.length})
+                        </button>
+                        {categories.map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setPosCategoryFilter(cat)}
+                            className={`px-2.5 py-1 text-[11px] font-bold uppercase ${
+                              posCategoryFilter === cat
+                                ? 'bg-[#212120] text-[#E0FF4F]'
+                                : 'border border-[#212120]/20 bg-white text-[#212120] hover:bg-[#EFF0EC]'
+                            }`}
+                          >
+                            {cat.replace(/_/g, ' ')}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {filteredPosItems.length === 0 ? (
+                    <div className="mt-4 border border-dashed border-[#212120]/25 bg-[#FAFAFA] p-6 text-center text-xs text-[#4F4F4E]">
+                      Produk &ldquo;{posSearch}&rdquo; tidak ditemukan di katalog kantin.
+                    </div>
+                  ) : (
+                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {filteredPosItems.map((item) => {
+                        const outOfStock = item.stock <= 0;
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-3 border border-[#212120]/15 bg-[#FAFAFA] p-3.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-bold text-[#212120]">
+                                {item.name}
+                              </div>
+                              <div className="mt-0.5 text-xs text-[#4F4F4E]">
+                                <span className="uppercase">{item.category.replace(/_/g, ' ')}</span>{' '}
+                                · Stok:{' '}
+                                <strong className={outOfStock ? 'text-red-700' : 'text-[#212120]'}>
+                                  {item.stock} {item.unit}
+                                </strong>
+                              </div>
+                              <div className="mt-1 font-sans text-sm font-extrabold tabular-nums text-[#00434A]">
+                                {formatRp(item.price)}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={outOfStock || (posMode === 'linked' && !activeBooking)}
+                              onClick={() =>
+                                posMode === 'linked'
+                                  ? handleAddPosItem(item.id)
+                                  : handleAddToStandaloneCart(item.id)
+                              }
+                              className="inline-flex shrink-0 items-center gap-1 bg-[#212120] px-3 py-2 text-xs font-bold text-[#E0FF4F] hover:bg-[#00434A] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Tambah
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
-          {/* Right: Billing & Keranjang POS (Mode Gabung Sesi vs Beli Langsung) */}
+          {/* Right: Billing & Keranjang POS (Mode Gabung Sesi vs Pembeli Umum / Non-Pemain) */}
           <div className="border border-[#212120]/15 bg-white p-5 xl:col-span-5">
             {/* 2-Mode Switcher */}
             <div className="grid grid-cols-2 border border-[#212120]/20 bg-[#EFF0EC]">
@@ -1536,7 +1707,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                     : 'text-[#212120] hover:bg-white'
                 }`}
               >
-                Beli POS Langsung ({standaloneCart.reduce((s, c) => s + c.qty, 0)})
+                Pembeli Umum / Non-Pemain ({standaloneCart.reduce((s, c) => s + c.qty, 0)})
               </button>
             </div>
 
@@ -1544,13 +1715,22 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
               <div className="mt-4 space-y-4">
                 <div>
                   <label className="text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
-                    Pilih Sesi Lapangan Untuk Digabung
+                    Pilih Tujuan Pembeli / Sesi Lapangan
                   </label>
                   <select
                     value={activeBookingId || ''}
-                    onChange={(e) => setActiveBookingId(e.target.value || null)}
+                    onChange={(e) => {
+                      if (e.target.value === '__standalone__') {
+                        setPosMode('standalone');
+                        return;
+                      }
+                      setActiveBookingId(e.target.value || null);
+                    }}
                     className="mt-1.5 w-full border border-[#212120]/25 bg-white px-3 py-2 text-xs font-bold text-[#212120]"
                   >
+                    <option value="__standalone__">
+                      Pembeli Umum / Bukan Penyewa Lapangan (POS Langsung)
+                    </option>
                     <option value="">-- Pilih Jadwal Lapangan Hari Ini --</option>
                     {workspace.bookings.map((b) => {
                       const cName =
@@ -1727,6 +1907,15 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                           </button>
                         </div>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => openBookingReceipt(activeBooking)}
+                        className="flex w-full items-center justify-center gap-2 border border-[#212120]/30 bg-white px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#212120] hover:bg-[#EFF0EC]"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        Cetak Struk Gabungan (58mm / 80mm)
+                      </button>
                     </div>
                   );
                 })()}
@@ -1831,6 +2020,17 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                       {formatRp(standaloneCart.reduce((s, c) => s + c.price * c.qty, 0))})
                     </button>
                   </div>
+                )}
+
+                {lastStandaloneReceipt && (
+                  <button
+                    type="button"
+                    onClick={() => setReceiptModal(lastStandaloneReceipt)}
+                    className="flex w-full items-center justify-center gap-2 border border-[#212120]/30 bg-white px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#212120] hover:bg-[#EFF0EC]"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Cetak Ulang Struk POS Terakhir
+                  </button>
                 )}
               </div>
             )}
@@ -2240,6 +2440,11 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
         busy={confirmBusy}
         onCancel={() => setConfirmState(null)}
         onConfirm={runConfirm}
+      />
+
+      <PosReceiptModal
+        receipt={receiptModal}
+        onClose={() => setReceiptModal(null)}
       />
     </div>
   );

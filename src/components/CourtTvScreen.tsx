@@ -155,11 +155,13 @@ export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
         setSoundOn(res.screen.soundEnabled);
         setError(null);
         if (res.activeBooking) {
-          const now = new Date();
-          const endDt = new Date(now);
+          const serverNow = res.serverTimeIso ? new Date(res.serverTimeIso) : new Date();
+          const endDt = new Date(serverNow);
           endDt.setHours(res.activeBooking.endHour, 0, 0, 0);
-          const diff = Math.floor((endDt.getTime() - now.getTime()) / 1000);
-          setRemainingSec(diff > 0 ? diff : 3840);
+          const diff = Math.floor((endDt.getTime() - serverNow.getTime()) / 1000);
+          setRemainingSec(Math.max(0, diff));
+        } else {
+          setRemainingSec(0);
         }
       } catch (err) {
         if (!active) return;
@@ -242,9 +244,13 @@ export const CourtTvScreen: React.FC<CourtTvScreenProps> = ({
 
   const displaySeconds =
     simMode === 'warning'
-      ? Math.min(remainingSec, 289)
+      ? Math.min(remainingSec > 0 ? remainingSec : 289, 289)
       : simMode === 'times_up'
       ? 0
+      : simMode === 'active'
+      ? remainingSec > 0
+        ? remainingSec
+        : 3600
       : remainingSec;
 
   const currentAd = screenData?.ads[adIndex % Math.max(1, screenData?.ads.length || 1)];

@@ -852,12 +852,85 @@ export const api = {
       isActive?: boolean;
       subscriptionPlanId?: 'starter' | 'growth' | 'pro';
       subscriptionExpiresAt?: string;
+      extendDays?: number;
     }
   ) =>
     apiFetch<{ tenant: Tenant }>(`/api/super-admin/tenants/${tenantId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+
+  getSuperAdminReports: (params: {
+    mode: 'daily' | 'monthly' | 'range';
+    date?: string;
+    month?: string;
+    startDate?: string;
+    endDate?: string;
+  }) => {
+    const qs = new URLSearchParams({ mode: params.mode });
+    if (params.date) qs.set('date', params.date);
+    if (params.month) qs.set('month', params.month);
+    if (params.startDate) qs.set('startDate', params.startDate);
+    if (params.endDate) qs.set('endDate', params.endDate);
+    return apiFetch<{
+      generatedAt: string;
+      filter: {
+        mode: 'daily' | 'monthly' | 'range';
+        rangeStart: string;
+        rangeEnd: string;
+        daysInPeriod: number;
+      };
+      financialSummary: {
+        mrr: number;
+        saasRevenue: number;
+        subAccountFeeRevenue: number;
+        totalPlatformIncome: number;
+        pgGmv: number;
+        payoutTotal: number;
+        transactionCount: number;
+      };
+      tenantCounts: {
+        total: number;
+        active: number;
+        expiringSoon: number;
+        overdue: number;
+        suspended: number;
+        verifiedSubAccount: number;
+        pendingKyc: number;
+      };
+      dailyBreakdown: Array<{
+        date: string;
+        txCount: number;
+        pgGmv: number;
+        subAccountFee: number;
+        payoutAmount: number;
+        estimatedSaasDaily: number;
+      }>;
+      tenantReports: Array<{
+        tenantId: string;
+        tenantName: string;
+        slug: string;
+        city: string;
+        ownerEmail: string | null;
+        planId: 'starter' | 'growth' | 'pro';
+        planName: string;
+        planPriceMonthly: number;
+        isActive: boolean;
+        subscriptionExpiresAt: string;
+        daysRemaining: number;
+        billingStatus: 'active' | 'expiring_soon' | 'overdue' | 'suspended';
+        kycStatus: 'not_submitted' | 'pending' | 'verified';
+        pgSubaccountId: string | null;
+        pgBalance: number;
+        courtsCount: number;
+        periodTxCount: number;
+        periodPgGmv: number;
+        periodSubAccountFee: number;
+        periodSaasRevenue: number;
+        periodTotalContribution: number;
+      }>;
+    }>(`/api/super-admin/reports?${qs.toString()}`);
+  },
 
   superAdminCreateUser: (payload: {
     name: string;

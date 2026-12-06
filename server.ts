@@ -266,6 +266,10 @@ function sanitizeUser(u: Player): Player {
   return safe;
 }
 
+function isPgPaymentMethod(method: unknown): boolean {
+  return method === 'pg_qris' || method === 'pg_ewallet' || method === 'pg_va';
+}
+
 function normalizePhone(phone: string): string {
   return phone.replace(/[^\d+]/g, '').slice(0, 18);
 }
@@ -1024,8 +1028,9 @@ async function startServer() {
 
     const totalDiscount = Math.min(baseAmount, voucherDiscount + loyaltyDiscount);
     const ps = state.paymentSettings.find((p) => p.tenantId === tenant.id);
-    const convenienceFee =
-      paymentMethod === 'pg_qris' && ps?.pgEnabled ? ps.convenienceFee : 0;
+    const convenienceFee = isPgPaymentMethod(paymentMethod)
+      ? (ps?.convenienceFee ?? 2500)
+      : 0;
     const finalAmount = Math.max(0, baseAmount - totalDiscount) + convenienceFee;
 
     res.json({
@@ -1173,14 +1178,16 @@ async function startServer() {
     const totalDiscount = Math.min(baseAmount, voucherDiscount + loyaltyDiscount);
     const method: PaymentMethod =
       paymentMethod === 'pg_qris' ||
+      paymentMethod === 'pg_ewallet' ||
+      paymentMethod === 'pg_va' ||
       paymentMethod === 'static_qris' ||
       paymentMethod === 'manual_transfer'
         ? paymentMethod
         : 'manual_transfer';
 
     const ps = state.paymentSettings.find((p) => p.tenantId === tenant.id);
-    const isPgQris = method === 'pg_qris' && Boolean(ps?.pgEnabled);
-    const convenienceFee = isPgQris ? ps!.convenienceFee : 0;
+    const isPgQris = isPgPaymentMethod(method);
+    const convenienceFee = isPgQris ? (ps?.convenienceFee ?? 2500) : 0;
     const totalAmount = Math.max(0, baseAmount - totalDiscount) + convenienceFee;
 
     const bookingId = generateId('bk');
@@ -3356,24 +3363,26 @@ async function startServer() {
     }
 
     const today = getTodayIsoDate();
-    const nowHour = new Date().getHours();
+    const serverNow = new Date();
+    const nowHour = serverNow.getHours();
     const todaysBookings = state.bookings
       .filter(
         (b) =>
           b.courtId === court.id &&
           b.date === today &&
-          b.status !== 'cancelled'
+          b.status !== 'cancelled' &&
+          b.status !== 'pending_payment'
       )
       .sort((a, b) => a.startHour - b.startHour);
 
+    // Strictly match current live server hour — if outside booking range, court is Idle / Kosong
     const activeBooking =
       todaysBookings.find((b) => nowHour >= b.startHour && nowHour < b.endHour) ||
-      todaysBookings[0] ||
       null;
 
     const nextBooking = activeBooking
       ? todaysBookings.find((b) => b.startHour >= activeBooking.endHour) || null
-      : todaysBookings[0] || null;
+      : todaysBookings.find((b) => b.startHour > nowHour) || null;
 
     const ads = state.tenantAds.filter(
       (a) =>
@@ -3458,7 +3467,7 @@ async function startServer() {
           bookingId: booking.id,
           amount,
           convenienceFee: ps?.convenienceFee ?? 0,
-          method: 'pg_qris',
+          method: isPgPaymentMethod(booking.paymentMethod) ? booking.paymentMethod! : 'pg_qris',
           status: 'verified',
           proofUrl: null,
           pgRefId: String(pgReference || `PG-WH-${Date.now()}`),
@@ -3544,7 +3553,7 @@ async function startServer() {
           bookingId: booking.id,
           amount,
           convenienceFee: ps?.convenienceFee ?? 0,
-          method: 'pg_qris',
+          method: isPgPaymentMethod(booking.paymentMethod) ? booking.paymentMethod! : 'pg_qris',
           status: 'verified',
           proofUrl: null,
           pgRefId: refId,
@@ -3603,7 +3612,7 @@ async function startServer() {
       .filter((item) => item.tenant.isActive)
       .reduce((s, item) => s + item.plan.priceMonthly, 0);
     const totalPgGmv = state.payments
-      .filter((p) => p.method === 'pg_qris' && p.status === 'verified')
+      .filter((p) => isPgPaymentMethod(p.method) && p.status === 'verified')
       .reduce((s, p) => s + p.amount, 0);
     const totalPlatformFee = state.payments
       .filter((p) => p.status === 'verified')
@@ -3676,7 +3685,7 @@ async function startServer() {
       res.status(404).json({ error: 'Tenant tidak ditemukan.' });
       return;
     }
-    const { isActive, subscriptionPlanId, subscriptionExpiresAt } = req.body ?? {};
+    const { isActive, subscriptionPlanId, subscriptionExpiresAt, extendDays } = req.body ?? {};
     const changes: string[] = [];
 
     if (typeof isActive === 'boolean' && isActive !== tenant.isActive) {
@@ -3693,7 +3702,17 @@ async function startServer() {
         changes.push(`Paket diubah ke ${subscriptionPlanId.toUpperCase()}`);
       }
     }
-    if (typeof subscriptionExpiresAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(subscriptionExpiresAt)) {
+    if (typeof extendDays === 'number' && extendDays > 0 && extendDays <= 365) {
+      const todayMs = new Date(`${getTodayIsoDate()}T00:00:00`).getTime();
+      const curMs = new Date(`${tenant.subscriptionExpiresAt}T00:00:00`).getTime();
+      const baseMs = Number.isFinite(curMs) && curMs > todayMs ? curMs : todayMs;
+      const nextDate = new Date(baseMs + Math.round(extendDays) * 86400_000)
+        .toISOString()
+        .slice(0, 10);
+      tenant.subscriptionExpiresAt = nextDate;
+      tenant.isActive = true;
+      changes.push(`Perpanjang +${Math.round(extendDays)} hari (s/d ${nextDate})`);
+    } else if (typeof subscriptionExpiresAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(subscriptionExpiresAt)) {
       tenant.subscriptionExpiresAt = subscriptionExpiresAt;
       changes.push(`Masa aktif s/d ${subscriptionExpiresAt}`);
     }
@@ -3709,6 +3728,221 @@ async function startServer() {
       await dbEngine.commit();
     }
     res.json({ tenant });
+  });
+
+  // Super Admin: Platform Financial & Tenant Subscription Reports (Daily / Monthly / Custom Range)
+  app.get('/api/super-admin/reports', requireTenantRole(['super_admin'], 'super_admin'), (req: Request, res: Response) => {
+    const state = dbEngine.getState();
+    const today = getTodayIsoDate();
+    const modeRaw = String(req.query.mode || 'monthly').toLowerCase();
+    const mode: 'daily' | 'monthly' | 'range' =
+      modeRaw === 'daily' || modeRaw === 'range' ? modeRaw : 'monthly';
+
+    let rangeStart = today;
+    let rangeEnd = today;
+
+    if (mode === 'daily') {
+      const qDate = String(req.query.date || today);
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : today;
+      rangeStart = validDate;
+      rangeEnd = validDate;
+    } else if (mode === 'monthly') {
+      const qMonth = String(req.query.month || today.slice(0, 7));
+      const validMonth = /^\d{4}-\d{2}$/.test(qMonth) ? qMonth : today.slice(0, 7);
+      const [yr, mo] = validMonth.split('-').map(Number);
+      const lastDay = new Date(yr, mo, 0).getDate();
+      rangeStart = `${validMonth}-01`;
+      rangeEnd = `${validMonth}-${String(lastDay).padStart(2, '0')}`;
+    } else {
+      const qStart = String(req.query.startDate || `${today.slice(0, 7)}-01`);
+      const qEnd = String(req.query.endDate || today);
+      rangeStart = /^\d{4}-\d{2}-\d{2}$/.test(qStart) ? qStart : `${today.slice(0, 7)}-01`;
+      rangeEnd = /^\d{4}-\d{2}-\d{2}$/.test(qEnd) ? qEnd : today;
+      if (rangeStart > rangeEnd) {
+        const tmp = rangeStart;
+        rangeStart = rangeEnd;
+        rangeEnd = tmp;
+      }
+    }
+
+    const startMs = new Date(`${rangeStart}T00:00:00`).getTime();
+    const endMs = new Date(`${rangeEnd}T00:00:00`).getTime();
+    const daysInPeriod = Math.max(1, Math.round((endMs - startMs) / 86400_000) + 1);
+    const todayMs = new Date(`${today}T00:00:00`).getTime();
+
+    const inRangeDate = (isoOrDate: string) => {
+      const d = (isoOrDate || '').slice(0, 10);
+      return d >= rangeStart && d <= rangeEnd;
+    };
+
+    const periodPayments = state.payments.filter(
+      (p) => p.status === 'verified' && inRangeDate(p.paidAt)
+    );
+    const periodPayouts = state.payouts.filter((po) => inRangeDate(po.createdAt));
+
+    const mrr = state.tenants
+      .filter((t) => t.isActive)
+      .reduce((sum, t) => {
+        const plan = state.plans.find((p) => p.id === t.subscriptionPlanId);
+        return sum + (plan?.priceMonthly ?? 0);
+      }, 0);
+
+    // Prorated SaaS subscription revenue for selected period (daily = MRR/30, monthly = MRR, range = MRR * days/30)
+    const saasRevenue =
+      mode === 'monthly'
+        ? mrr
+        : Math.round((mrr * daysInPeriod) / 30);
+
+    const subAccountFeeRevenue = periodPayments.reduce(
+      (sum, p) => sum + (p.convenienceFee || 0),
+      0
+    );
+    const pgGmv = periodPayments
+      .filter((p) => isPgPaymentMethod(p.method))
+      .reduce((sum, p) => sum + p.amount, 0);
+    const payoutTotal = periodPayouts.reduce((sum, po) => sum + po.amount, 0);
+    const totalPlatformIncome = saasRevenue + subAccountFeeRevenue;
+
+    // Daily breakdown inside selected range
+    const dailyMap = new Map<
+      string,
+      {
+        date: string;
+        txCount: number;
+        pgGmv: number;
+        subAccountFee: number;
+        payoutAmount: number;
+        estimatedSaasDaily: number;
+      }
+    >();
+
+    for (const p of periodPayments) {
+      const d = p.paidAt.slice(0, 10);
+      const row = dailyMap.get(d) || {
+        date: d,
+        txCount: 0,
+        pgGmv: 0,
+        subAccountFee: 0,
+        payoutAmount: 0,
+        estimatedSaasDaily: Math.round(mrr / 30),
+      };
+      row.txCount += 1;
+      if (isPgPaymentMethod(p.method)) row.pgGmv += p.amount;
+      row.subAccountFee += p.convenienceFee || 0;
+      dailyMap.set(d, row);
+    }
+    for (const po of periodPayouts) {
+      const d = po.createdAt.slice(0, 10);
+      const row = dailyMap.get(d) || {
+        date: d,
+        txCount: 0,
+        pgGmv: 0,
+        subAccountFee: 0,
+        payoutAmount: 0,
+        estimatedSaasDaily: Math.round(mrr / 30),
+      };
+      row.payoutAmount += po.amount;
+      dailyMap.set(d, row);
+    }
+    const dailyBreakdown = Array.from(dailyMap.values()).sort((a, b) =>
+      b.date.localeCompare(a.date)
+    );
+
+    // Tenant subscription status, overdue detection & per-tenant revenue contribution
+    const tenantReports = state.tenants.map((t) => {
+      const plan = state.plans.find((p) => p.id === t.subscriptionPlanId)!;
+      const ps = state.paymentSettings.find((p) => p.tenantId === t.id);
+      const ownerStaff = state.staff.find(
+        (s) => s.tenantId === t.id && s.role === 'owner' && s.active
+      );
+      const expMs = new Date(`${t.subscriptionExpiresAt}T00:00:00`).getTime();
+      const daysRemaining = Number.isFinite(expMs)
+        ? Math.ceil((expMs - todayMs) / 86400_000)
+        : 0;
+
+      let billingStatus: 'active' | 'expiring_soon' | 'overdue' | 'suspended' = 'active';
+      if (!t.isActive) {
+        billingStatus = 'suspended';
+      } else if (daysRemaining < 0) {
+        billingStatus = 'overdue';
+      } else if (daysRemaining <= 7) {
+        billingStatus = 'expiring_soon';
+      }
+
+      const tPayments = periodPayments.filter((p) => p.tenantId === t.id);
+      const tPgGmv = tPayments
+        .filter((p) => isPgPaymentMethod(p.method))
+        .reduce((s, p) => s + p.amount, 0);
+      const tSubFee = tPayments.reduce((s, p) => s + (p.convenienceFee || 0), 0);
+      const tSaasPeriod = t.isActive
+        ? mode === 'monthly'
+          ? plan.priceMonthly
+          : Math.round((plan.priceMonthly * daysInPeriod) / 30)
+        : 0;
+
+      return {
+        tenantId: t.id,
+        tenantName: t.name,
+        slug: t.slug,
+        city: t.city,
+        ownerEmail: ownerStaff?.email || null,
+        planId: plan.id,
+        planName: plan.name,
+        planPriceMonthly: plan.priceMonthly,
+        isActive: t.isActive,
+        subscriptionExpiresAt: t.subscriptionExpiresAt,
+        daysRemaining,
+        billingStatus,
+        kycStatus: ps?.kycStatus || 'not_submitted',
+        pgSubaccountId: ps?.pgSubaccountId || null,
+        pgBalance: ps?.pgBalance || 0,
+        courtsCount: state.courts.filter((c) => c.tenantId === t.id).length,
+        periodTxCount: tPayments.length,
+        periodPgGmv: tPgGmv,
+        periodSubAccountFee: tSubFee,
+        periodSaasRevenue: tSaasPeriod,
+        periodTotalContribution: tSaasPeriod + tSubFee,
+      };
+    });
+
+    const statusOrder: Record<string, number> = {
+      overdue: 0,
+      expiring_soon: 1,
+      suspended: 2,
+      active: 3,
+    };
+    tenantReports.sort(
+      (a, b) =>
+        (statusOrder[a.billingStatus] ?? 9) - (statusOrder[b.billingStatus] ?? 9) ||
+        a.daysRemaining - b.daysRemaining
+    );
+
+    const tenantCounts = {
+      total: tenantReports.length,
+      active: tenantReports.filter((r) => r.billingStatus === 'active').length,
+      expiringSoon: tenantReports.filter((r) => r.billingStatus === 'expiring_soon').length,
+      overdue: tenantReports.filter((r) => r.billingStatus === 'overdue').length,
+      suspended: tenantReports.filter((r) => r.billingStatus === 'suspended').length,
+      verifiedSubAccount: tenantReports.filter((r) => r.kycStatus === 'verified').length,
+      pendingKyc: tenantReports.filter((r) => r.kycStatus === 'pending').length,
+    };
+
+    res.json({
+      generatedAt: new Date().toISOString(),
+      filter: { mode, rangeStart, rangeEnd, daysInPeriod },
+      financialSummary: {
+        mrr,
+        saasRevenue,
+        subAccountFeeRevenue,
+        totalPlatformIncome,
+        pgGmv,
+        payoutTotal,
+        transactionCount: periodPayments.length,
+      },
+      tenantCounts,
+      dailyBreakdown,
+      tenantReports,
+    });
   });
 
   // Super Admin: Create New User at Any RBAC Level

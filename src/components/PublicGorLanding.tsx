@@ -2,14 +2,19 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
+  Building2,
   Calendar,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
+  CreditCard,
+  Loader2,
   LocateFixed,
   MapPin,
   QrCode,
   Search,
+  Smartphone,
   Tag,
   Users,
   X,
@@ -20,6 +25,7 @@ import {
   formatHourRange,
   formatRp,
 } from '../lib/api';
+import { ConfirmDialog, type ConfirmDialogState } from './ConfirmDialog';
 import type {
   Court,
   Player,
@@ -45,6 +51,63 @@ function todayStr(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
     d.getDate()
   ).padStart(2, '0')}`;
+}
+
+function SimulatedQrisGraphic({ seed }: { seed: string }) {
+  const size = 21;
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const cells: Array<{ x: number; y: number }> = [];
+  const isFinder = (r: number, c: number) => {
+    const inTopLeft = r < 7 && c < 7;
+    const inTopRight = r < 7 && c >= size - 7;
+    const inBottomLeft = r >= size - 7 && c < 7;
+    return inTopLeft || inTopRight || inBottomLeft;
+  };
+  const finderFilled = (r: number, c: number) => {
+    const lr = r >= size - 7 ? r - (size - 7) : r;
+    const lc = c >= size - 7 ? c - (size - 7) : c;
+    if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
+    if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
+    return false;
+  };
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (isFinder(r, c)) {
+        if (finderFilled(r, c)) cells.push({ x: c, y: r });
+        continue;
+      }
+      if ((r === 7 && c < 8) || (c === 7 && r < 8) || (r === 7 && c >= size - 8) || (c === size - 8 && r < 8) || (r === size - 8 && c < 8) || (c === 7 && r >= size - 8)) {
+        continue;
+      }
+      const v = Math.imul(hash ^ (r * 31 + c * 17), 2654435761) >>> 0;
+      if (v % 2 === 0 || (r === 6 && c % 2 === 0) || (c === 6 && r % 2 === 0)) {
+        cells.push({ x: c, y: r });
+      }
+    }
+  }
+  return (
+    <svg
+      viewBox={`0 0 ${size + 2} ${size + 2}`}
+      className="h-44 w-44 bg-white"
+      aria-label="Kode QRIS Simulasi"
+    >
+      <rect x={0} y={0} width={size + 2} height={size + 2} fill="#FFFFFF" />
+      {cells.map((cell, idx) => (
+        <rect
+          key={idx}
+          x={cell.x + 1}
+          y={cell.y + 1}
+          width={1}
+          height={1}
+          fill="#111111"
+        />
+      ))}
+    </svg>
+  );
 }
 
 export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
@@ -120,7 +183,17 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
     duration: number;
   } | null>(null);
   const [voucherCode, setVoucherCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'pg_qris' | 'manual_transfer' | 'static_qris'>('pg_qris');
+  const [paymentMethod, setPaymentMethod] = useState<
+    'pg_qris' | 'pg_ewallet' | 'pg_va' | 'manual_transfer' | 'static_qris'
+  >('pg_qris');
+  const [paymentChannel, setPaymentChannel] = useState<
+    'qris' | 'ewallet' | 'va' | 'manual_transfer'
+  >('qris');
+  const [selectedEwallet, setSelectedEwallet] = useState<'GoPay' | 'OVO' | 'DANA' | 'ShopeePay'>('GoPay');
+  const [selectedVaBank, setSelectedVaBank] = useState<'BCA' | 'Mandiri' | 'BNI' | 'BRI'>('BCA');
+  const [copiedVa, setCopiedVa] = useState(false);
+  const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [phoneWa, setPhoneWa] = useState('');
   const [quote, setQuote] = useState<PriceQuote | null>(null);
   const [bookingBusy, setBookingBusy] = useState(false);
@@ -130,6 +203,8 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
     status: string;
     totalAmount: number;
     method: string;
+    channel: 'qris' | 'ewallet' | 'va' | 'manual_transfer';
+    channelDetail: string;
     pgQris?: {
       provider: 'mayar.id' | 'xendit';
       mode: 'live' | 'simulation';
@@ -191,11 +266,6 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
   const loadSchedule = async (slug: string, date: string) => {
     const data = await api.getPublicSchedule(slug, date);
     setScheduleData(data);
-    if (data.paymentSettings?.pgEnabled) {
-      setPaymentMethod('pg_qris');
-    } else {
-      setPaymentMethod('manual_transfer');
-    }
   };
 
   useEffect(() => {
@@ -275,11 +345,21 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
         voucherCode: voucherCode.trim() || undefined,
         paymentMethod,
       });
+      const channelDetail =
+        paymentChannel === 'qris'
+          ? 'QRIS Nasional (Semua E-Wallet & M-Banking)'
+          : paymentChannel === 'ewallet'
+          ? `E-Wallet ${selectedEwallet}`
+          : paymentChannel === 'va'
+          ? `Virtual Account ${selectedVaBank}`
+          : 'Transfer Bank Manual (Rekening GOR)';
       setBookingSuccess({
         bookingId: res.booking.id,
         status: res.booking.status,
         totalAmount: res.booking.totalAmount,
         method: paymentMethod,
+        channel: paymentChannel,
+        channelDetail,
         pgQris: res.pgQris ?? null,
       });
       await loadSchedule(scheduleData.tenant.slug, scheduleDate);
@@ -294,7 +374,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
   const handleConfirmBookingClick = () => {
     if (!currentUser) {
       onRequestAuth(
-        'Masuk 1-klik dengan Gmail untuk menyimpan riwayat main & klaim voucher GOR.',
+        'Masuk dengan Google atau Email untuk menyimpan riwayat main & klaim voucher GOR.',
         (authedUser) => {
           if (authedUser.phoneWa) {
             setPhoneWa(authedUser.phoneWa);
@@ -303,7 +383,28 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
       );
       return;
     }
-    executeOnlineBooking(currentUser);
+    if (!selectedSlot || !scheduleData) return;
+    const channelLabel =
+      paymentChannel === 'qris'
+        ? 'QRIS Otomatis'
+        : paymentChannel === 'ewallet'
+        ? `E-Wallet ${selectedEwallet}`
+        : paymentChannel === 'va'
+        ? `Virtual Account ${selectedVaBank}`
+        : 'Transfer Bank Manual';
+    setConfirmState({
+      open: true,
+      title: 'Konfirmasi Pemesanan Lapangan',
+      message: `Pesan ${selectedSlot.court.name} pada ${scheduleDate} (${formatHourRange(
+        selectedSlot.startHour,
+        Math.min(scheduleData.tenant.closeHour, selectedSlot.startHour + selectedSlot.duration)
+      )}) total ${formatRp(quote?.finalAmount || 0)} dengan metode ${channelLabel}?`,
+      confirmLabel: 'Ya, Lanjutkan Bayar',
+      variant: 'primary',
+      onConfirm: async () => {
+        await executeOnlineBooking(currentUser);
+      },
+    });
   };
 
   const handleJoinMabar = async (bookingId: string) => {
@@ -598,28 +699,113 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                     </p>
                   </div>
 
-                  {/* Realistic Mayar.id Dynamic QRIS Invoice Box */}
+                  {/* Realistic Payment Simulation Box: QRIS / E-Wallet / Virtual Account */}
                   {bookingSuccess.status !== 'paid' && bookingSuccess.pgQris && (
                     <div className="space-y-3 border-2 border-[#212120] bg-[#FAFAFA] p-4 text-xs">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="bg-[#212120] px-2.5 py-1 font-display text-[10px] font-black uppercase tracking-wider text-[#E0FF4F]">
-                          MAYAR.ID · QRIS DINAMIS (
-                          {bookingSuccess.pgQris.mode === 'live' ? 'LIVE' : 'SIMULASI'})
+                          {bookingSuccess.channel === 'qris'
+                            ? 'QRIS · SIMULASI'
+                            : bookingSuccess.channel === 'ewallet'
+                            ? `${bookingSuccess.channelDetail.toUpperCase()} · SIMULASI`
+                            : `${bookingSuccess.channelDetail.toUpperCase()} · SIMULASI`}
                         </span>
-                        <span className="font-semibold text-[#4F4F4E]">
+                        <span className="font-mono text-[10px] font-bold text-[#4F4F4E]">
                           {bookingSuccess.pgQris.referenceId}
                         </span>
                       </div>
 
-                      <div className="flex flex-col items-center border border-[#212120]/15 bg-white p-4">
-                        <QrCode className="h-32 w-32 text-[#212120]" />
-                        <div className="mt-2 text-base font-extrabold tabular-nums text-[#212120]">
-                          {formatRp(bookingSuccess.pgQris.amount)}
+                      {bookingSuccess.channel === 'qris' && (
+                        <div className="flex flex-col items-center border border-[#212120]/20 bg-white p-4 text-center">
+                          <div className="text-[11px] font-black uppercase tracking-wider text-[#212120]">
+                            {tenant.name}
+                          </div>
+                          <div className="mb-2 text-[10px] text-[#4F4F4E]">
+                            NMID: ID1026{bookingSuccess.bookingId.slice(-6).toUpperCase()}
+                          </div>
+                          <div className="border-2 border-[#212120] p-2">
+                            <SimulatedQrisGraphic
+                              seed={`${bookingSuccess.bookingId}-${bookingSuccess.pgQris.amount}`}
+                            />
+                          </div>
+                          <div className="mt-2.5 text-lg font-extrabold tabular-nums text-[#212120]">
+                            {formatRp(bookingSuccess.pgQris.amount)}
+                          </div>
+                          <div className="mt-1 text-[10px] font-semibold text-[#00434A]">
+                            Mendukung: GoPay · OVO · DANA · ShopeePay · LinkAja · Semua M-Banking
+                          </div>
+                          <div className="mt-1 text-[10px] text-[#4F4F4E]">
+                            Batas waktu bayar 20 menit · Verifikasi otomatis
+                          </div>
                         </div>
-                        <div className="mt-1 max-w-full truncate font-mono text-[10px] text-[#4F4F4E]">
-                          {bookingSuccess.pgQris.qrString}
+                      )}
+
+                      {bookingSuccess.channel === 'ewallet' && (
+                        <div className="space-y-2 border border-[#212120]/20 bg-white p-4 text-center">
+                          <div className="mx-auto flex h-12 w-12 items-center justify-center bg-[#212120] text-[#E0FF4F]">
+                            <Smartphone className="h-6 w-6" />
+                          </div>
+                          <div className="text-sm font-extrabold text-[#212120]">
+                            {bookingSuccess.channelDetail}
+                          </div>
+                          <div className="text-lg font-extrabold tabular-nums text-[#00434A]">
+                            {formatRp(bookingSuccess.pgQris.amount)}
+                          </div>
+                          <p className="text-[11px] text-[#4F4F4E]">
+                            Klik tombol simulasi di bawah untuk menyelesaikan pembayaran instan via{' '}
+                            <strong>{bookingSuccess.channelDetail}</strong>.
+                          </p>
                         </div>
-                      </div>
+                      )}
+
+                      {bookingSuccess.channel === 'va' && (() => {
+                        const vaPrefix =
+                          selectedVaBank === 'BCA'
+                            ? '3901'
+                            : selectedVaBank === 'Mandiri'
+                            ? '8801'
+                            : selectedVaBank === 'BNI'
+                            ? '8277'
+                            : '1280';
+                        const vaDigits = `${vaPrefix} ${(phoneWa || '081234567890')
+                          .replace(/\D/g, '')
+                          .slice(0, 12)}`;
+                        return (
+                          <div className="space-y-2.5 border border-[#212120]/20 bg-white p-4">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-[#212120]">
+                                {bookingSuccess.channelDetail}
+                              </span>
+                              <span className="bg-[#EFF0EC] px-2 py-0.5 text-[10px] font-bold text-[#212120]">
+                                OTOMATIS
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between border border-[#212120]/20 bg-[#FAFAFA] px-3 py-2">
+                              <span className="font-mono text-sm font-black tracking-wider text-[#212120]">
+                                {vaDigits}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(vaDigits.replace(/\s/g, '')).catch(() => {});
+                                  setCopiedVa(true);
+                                  setTimeout(() => setCopiedVa(false), 2000);
+                                }}
+                                className="inline-flex items-center gap-1 bg-[#212120] px-2 py-1 text-[10px] font-bold text-[#E0FF4F]"
+                              >
+                                {copiedVa ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                                {copiedVa ? 'Tersalin' : 'Salin VA'}
+                              </button>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-[#4F4F4E]">Total Transfer</span>
+                              <span className="font-sans text-sm font-extrabold tabular-nums text-[#212120]">
+                                {formatRp(bookingSuccess.pgQris.amount)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <button
                         type="button"
@@ -643,12 +829,30 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                             setSimulatingMayar(false);
                           }
                         }}
-                        className="w-full bg-[#212120] py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F] transition-colors hover:bg-[#00434A] disabled:opacity-50"
+                        className="flex w-full items-center justify-center gap-2 bg-[#212120] py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F] transition-colors hover:bg-[#00434A] disabled:opacity-50"
                       >
-                        {simulatingMayar
-                          ? 'Memproses Webhook Mayar.id...'
-                          : 'Simulasikan Bayar Sekarang (Webhook Mayar.id)'}
+                        {simulatingMayar ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Memverifikasi Pembayaran...
+                          </>
+                        ) : bookingSuccess.channel === 'qris' ? (
+                          'Simulasikan Scan & Bayar QRIS Sekarang'
+                        ) : bookingSuccess.channel === 'ewallet' ? (
+                          `Simulasikan Bayar via ${selectedEwallet} Sekarang`
+                        ) : (
+                          `Simulasikan Transfer ${selectedVaBank} VA Sekarang`
+                        )}
                       </button>
+                    </div>
+                  )}
+
+                  {bookingSuccess.status === 'paid' && (
+                    <div className="flex items-start gap-2.5 border-l-4 border-emerald-600 bg-emerald-50 p-3.5 text-xs font-semibold text-emerald-900">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                      <div>
+                        Pembayaran via <strong>{bookingSuccess.channelDetail}</strong> berhasil terverifikasi! Jadwal lapangan Anda kini berstatus <strong>LUNAS</strong> dan tampil di Portal Pemain.
+                      </div>
                     </div>
                   )}
 
@@ -657,7 +861,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                     paymentSettings && (
                     <div className="space-y-2 rounded-none border border-[#212120]/15 bg-[#FAFAFA] p-4 text-xs text-[#212120]">
                       <div className="font-semibold text-[#212120]">
-                        Instruksi Transfer Manual / QRIS Statis:
+                        Instruksi Transfer Bank Manual:
                       </div>
                       {paymentSettings.bankAccounts.map((bank) => (
                         <div key={bank.accountNumber} className="font-display">
@@ -674,7 +878,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                         </div>
                       )}
                       <p className="pt-1 text-[#4F4F4E]">
-                        Unggah bukti bayar melalui tab <strong>Portal Pemain</strong> atau kirim ke WhatsApp GOR.
+                        Unggah bukti bayar melalui tab <strong>Pesanan Saya</strong> atau kirim ke WhatsApp GOR.
                       </p>
                     </div>
                   )}
@@ -835,55 +1039,159 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                     )}
                   </div>
 
-                  {/* Hybrid Payment Selector */}
+                  {/* Standard Indonesian Checkout Payment Selector */}
                   <div>
                     <label className="text-xs font-semibold text-[#4F4F4E]">
-                      Metode Pembayaran Hybrid
+                      Pilih Metode Pembayaran
                     </label>
                     <div className="mt-1.5 space-y-2">
-                      {paymentSettings?.pgEnabled && (
-                        <button
-                          type="button"
-                          onClick={() => setPaymentMethod('pg_qris')}
-                          className={`flex w-full items-center justify-between rounded-none border px-3 py-2.5 text-left text-xs transition-colors ${
-                            paymentMethod === 'pg_qris'
-                              ? 'border-[#212120] bg-[#212120] text-white'
-                              : 'border-[#212120]/15 bg-white text-[#212120] hover:bg-[#FAFAFA]'
-                          }`}
-                        >
-                          <div>
-                            <div className="font-semibold">
-                              QRIS Dinamis Otomatis (Lunas Instan)
-                            </div>
-                            <div
-                              className={
-                                paymentMethod === 'pg_qris'
-                                  ? 'text-slate-300'
-                                  : 'text-[#4F4F4E]'
-                              }
-                            >
-                              Sub-Account PG · +Rp{paymentSettings.convenienceFee.toLocaleString('id-ID')} biaya layanan
-                            </div>
-                          </div>
-                          <QrCode className="h-4 w-4 shrink-0" />
-                        </button>
-                      )}
+                      {/* 1. QRIS */}
                       <button
                         type="button"
-                        onClick={() => setPaymentMethod('manual_transfer')}
+                        onClick={() => {
+                          setPaymentChannel('qris');
+                          setPaymentMethod('pg_qris');
+                        }}
                         className={`flex w-full items-center justify-between rounded-none border px-3 py-2.5 text-left text-xs transition-colors ${
-                          paymentMethod === 'manual_transfer'
+                          paymentChannel === 'qris'
                             ? 'border-[#212120] bg-[#212120] text-white'
                             : 'border-[#212120]/15 bg-white text-[#212120] hover:bg-[#FAFAFA]'
                         }`}
                       >
                         <div>
-                          <div className="font-semibold">
-                            Transfer Bank / QRIS Statis GOR
+                          <div className="flex items-center gap-1.5 font-bold">
+                            <span>QRIS (Semua E-Wallet &amp; M-Banking)</span>
+                            <span className="bg-[#E0FF4F] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#212120]">
+                              Instan
+                            </span>
                           </div>
                           <div
                             className={
-                              paymentMethod === 'manual_transfer'
+                              paymentChannel === 'qris' ? 'text-slate-300' : 'text-[#4F4F4E]'
+                            }
+                          >
+                            GoPay, OVO, DANA, ShopeePay, M-Banking · +Rp
+                            {(paymentSettings?.convenienceFee ?? 2500).toLocaleString('id-ID')}
+                          </div>
+                        </div>
+                        <QrCode className="h-4 w-4 shrink-0" />
+                      </button>
+
+                      {/* 2. E-Wallet */}
+                      <div
+                        className={`border transition-colors ${
+                          paymentChannel === 'ewallet'
+                            ? 'border-[#212120] bg-[#212120] text-white'
+                            : 'border-[#212120]/15 bg-white text-[#212120]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentChannel('ewallet');
+                            setPaymentMethod('pg_ewallet');
+                          }}
+                          className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs hover:opacity-95"
+                        >
+                          <div>
+                            <div className="font-bold">E-Wallet (GoPay / OVO / DANA / ShopeePay)</div>
+                            <div
+                              className={
+                                paymentChannel === 'ewallet' ? 'text-slate-300' : 'text-[#4F4F4E]'
+                              }
+                            >
+                              Verifikasi otomatis instan · +Rp
+                              {(paymentSettings?.convenienceFee ?? 2500).toLocaleString('id-ID')}
+                            </div>
+                          </div>
+                          <Smartphone className="h-4 w-4 shrink-0" />
+                        </button>
+                        {paymentChannel === 'ewallet' && (
+                          <div className="grid grid-cols-4 gap-1.5 border-t border-white/15 bg-[#282827] px-3 py-2">
+                            {(['GoPay', 'OVO', 'DANA', 'ShopeePay'] as const).map((ew) => (
+                              <button
+                                key={ew}
+                                type="button"
+                                onClick={() => setSelectedEwallet(ew)}
+                                className={`py-1 text-[10px] font-bold uppercase ${
+                                  selectedEwallet === ew
+                                    ? 'bg-[#E0FF4F] text-[#212120]'
+                                    : 'border border-white/25 text-white hover:bg-white/10'
+                                }`}
+                              >
+                                {ew}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 3. Virtual Account */}
+                      <div
+                        className={`border transition-colors ${
+                          paymentChannel === 'va'
+                            ? 'border-[#212120] bg-[#212120] text-white'
+                            : 'border-[#212120]/15 bg-white text-[#212120]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentChannel('va');
+                            setPaymentMethod('pg_va');
+                          }}
+                          className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs hover:opacity-95"
+                        >
+                          <div>
+                            <div className="font-bold">Virtual Account (BCA / Mandiri / BNI / BRI)</div>
+                            <div
+                              className={
+                                paymentChannel === 'va' ? 'text-slate-300' : 'text-[#4F4F4E]'
+                              }
+                            >
+                              Nomor VA otomatis · Verifikasi otomatis instan
+                            </div>
+                          </div>
+                          <Building2 className="h-4 w-4 shrink-0" />
+                        </button>
+                        {paymentChannel === 'va' && (
+                          <div className="grid grid-cols-4 gap-1.5 border-t border-white/15 bg-[#282827] px-3 py-2">
+                            {(['BCA', 'Mandiri', 'BNI', 'BRI'] as const).map((bank) => (
+                              <button
+                                key={bank}
+                                type="button"
+                                onClick={() => setSelectedVaBank(bank)}
+                                className={`py-1 text-[10px] font-bold uppercase ${
+                                  selectedVaBank === bank
+                                    ? 'bg-[#E0FF4F] text-[#212120]'
+                                    : 'border border-white/25 text-white hover:bg-white/10'
+                                }`}
+                              >
+                                {bank} VA
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 4. Transfer Bank Manual */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentChannel('manual_transfer');
+                          setPaymentMethod('manual_transfer');
+                        }}
+                        className={`flex w-full items-center justify-between rounded-none border px-3 py-2.5 text-left text-xs transition-colors ${
+                          paymentChannel === 'manual_transfer'
+                            ? 'border-[#212120] bg-[#212120] text-white'
+                            : 'border-[#212120]/15 bg-white text-[#212120] hover:bg-[#FAFAFA]'
+                        }`}
+                      >
+                        <div>
+                          <div className="font-bold">Transfer Bank Manual (Rekening GOR)</div>
+                          <div
+                            className={
+                              paymentChannel === 'manual_transfer'
                                 ? 'text-slate-300'
                                 : 'text-[#4F4F4E]'
                             }
@@ -891,6 +1199,7 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                             Rp0 biaya layanan · Hold 20 menit hingga verifikasi kasir
                           </div>
                         </div>
+                        <CreditCard className="h-4 w-4 shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -921,8 +1230,9 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
                     type="button"
                     disabled={bookingBusy}
                     onClick={handleConfirmBookingClick}
-                    className="w-full rounded-none bg-[#E0FF4F] px-4 py-3 text-sm font-bold text-[#212120] transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="flex w-full items-center justify-center gap-2 rounded-none bg-[#E0FF4F] px-4 py-3 text-sm font-bold text-[#212120] transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
+                    {bookingBusy && <Loader2 className="h-4 w-4 animate-spin" />}
                     {bookingBusy
                       ? 'Memproses Pesanan...'
                       : currentUser
@@ -934,6 +1244,21 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
             </div>
           </div>
         </div>
+        <ConfirmDialog
+          state={confirmState}
+          busy={confirmBusy}
+          onCancel={() => !confirmBusy && setConfirmState(null)}
+          onConfirm={async () => {
+            if (!confirmState) return;
+            setConfirmBusy(true);
+            try {
+              await confirmState.onConfirm();
+            } finally {
+              setConfirmBusy(false);
+              setConfirmState(null);
+            }
+          }}
+        />
       </div>
     );
   }

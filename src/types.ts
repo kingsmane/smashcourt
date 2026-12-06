@@ -12,6 +12,8 @@ export type PaymentMethod =
   | 'manual_transfer'
   | 'static_qris'
   | 'pg_qris'
+  | 'pg_ewallet'
+  | 'pg_va'
   | 'edc';
 export type UserRole = 'player' | 'cashier' | 'owner' | 'super_admin';
 
