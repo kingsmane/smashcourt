@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, ShieldCheck, X } from 'lucide-react';
+import { Eye, EyeOff, Loader2, ShieldCheck, X } from 'lucide-react';
 import { api, setAuthToken } from '../lib/api';
 import type { Player } from '../types';
 
@@ -371,13 +371,18 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="font-display mt-2 w-full bg-[#212120] py-3 text-xs font-black uppercase tracking-wider text-[#E0FF4F] transition-colors hover:bg-[#00434A] disabled:opacity-50"
+              className="font-display mt-2 flex w-full items-center justify-center gap-2 bg-[#212120] py-3 text-xs font-black uppercase tracking-wider text-[#E0FF4F] transition-colors hover:bg-[#00434A] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {loading
-                ? 'Memproses...'
-                : authMode === 'login'
-                ? 'Masuk dengan Email'
-                : 'Daftar Akun Sekarang'}
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Memverifikasi...
+                </>
+              ) : authMode === 'login' ? (
+                'Masuk dengan Email & Password'
+              ) : (
+                'Daftar Akun Sekarang'
+              )}
             </button>
           </form>
 

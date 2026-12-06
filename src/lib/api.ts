@@ -404,6 +404,40 @@ export const api = {
       { method: 'POST', body: JSON.stringify(payload) }
     ),
 
+  removeOpenBillItem: (
+    tenantId: string,
+    bookingId: string,
+    openBillId: string,
+    qty?: number
+  ) =>
+    apiFetch<{ booking: Booking }>(
+      `/api/tenants/${tenantId}/bookings/${bookingId}/open-bill/${openBillId}${
+        qty ? `?qty=${qty}` : ''
+      }`,
+      { method: 'DELETE' }
+    ),
+
+  posStandaloneCheckout: (
+    tenantId: string,
+    payload: {
+      items: Array<{ itemId: string; qty: number }>;
+      paymentMethod: string;
+      customerName?: string;
+    }
+  ) =>
+    apiFetch<{
+      receipt: {
+        id: string;
+        customerName: string;
+        paymentMethod: string;
+        totalAmount: number;
+        itemCount: number;
+      };
+    }>(`/api/tenants/${tenantId}/pos-checkout`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   updateMabarParticipant: (
     tenantId: string,
     bookingId: string,
@@ -641,9 +675,15 @@ export const api = {
 
   addStaffMember: (
     tenantId: string,
-    payload: { name: string; email: string; role: 'owner' | 'cashier'; shift: string }
+    payload: {
+      name: string;
+      email: string;
+      role: 'owner' | 'cashier';
+      shift: string;
+      password?: string;
+    }
   ) =>
-    apiFetch<{ staff: StaffMember }>(`/api/tenants/${tenantId}/staff`, {
+    apiFetch<{ staff: StaffMember; passwordSet?: boolean }>(`/api/tenants/${tenantId}/staff`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -651,12 +691,21 @@ export const api = {
   updateStaffMember: (
     tenantId: string,
     staffId: string,
-    payload: { name?: string; email?: string; role?: 'owner' | 'cashier'; shift?: string }
+    payload: {
+      name?: string;
+      email?: string;
+      role?: 'owner' | 'cashier';
+      shift?: string;
+      password?: string;
+    }
   ) =>
-    apiFetch<{ staff: StaffMember }>(`/api/tenants/${tenantId}/staff/${staffId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
+    apiFetch<{ staff: StaffMember; passwordUpdated?: boolean }>(
+      `/api/tenants/${tenantId}/staff/${staffId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
 
   removeStaffMember: (tenantId: string, staffId: string) =>
     apiFetch<{ ok: boolean }>(`/api/tenants/${tenantId}/staff/${staffId}`, {

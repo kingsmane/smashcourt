@@ -3,9 +3,11 @@ import {
   Calendar,
   CheckCircle2,
   CreditCard,
+  Minus,
   MonitorPlay,
   Plus,
   ShoppingBag,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -50,7 +52,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
     ReturnType<typeof api.getTenantWorkspace>
   > | null>(null);
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Drag-to-book state
   const [dragState, setDragState] = useState<{
@@ -82,6 +84,13 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
   // Selected Booking for Open Bill POS / Settlement / Mabar Drawer
   const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
+  const [cashierTab, setCashierTab] = useState<'courts' | 'pos'>('courts');
+  const [posMode, setPosMode] = useState<'linked' | 'standalone'>('linked');
+  const [standaloneCart, setStandaloneCart] = useState<
+    Array<{ itemId: string; name: string; unit: string; price: number; qty: number }>
+  >([]);
+  const [standaloneBuyer, setStandaloneBuyer] = useState('');
+  const [standaloneMethod, setStandaloneMethod] = useState('cash');
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payMethod, setPayMethod] = useState<string>('cash');
   const [splitCount, setSplitCount] = useState<number>(4);
@@ -124,9 +133,9 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
     }
   };
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    setToast({ type, text: msg });
+    setTimeout(() => setToast((prev) => (prev?.text === msg ? null : prev)), 4500);
   };
 
   const loadWorkspace = async () => {
@@ -185,145 +194,333 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
     }
   }, [activeBookingId, activeBooking?.totalAmount, activeBooking?.paidAmount]);
 
-  const handleCreateQuickBooking = async (e: React.FormEvent) => {
+  const handleCreateQuickBooking = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingModal || !workspace) return;
-    setModalBusy(true);
-    setModalError(null);
-    try {
-      const res = await api.createCashierBooking(workspace.tenant.id, {
-        courtId: bookingModal.court.id,
-        date,
-        startHour: bookingModal.startHour,
-        endHour: bookingModal.endHour,
-        bookingType: quickForm.bookingType,
-        customerName: quickForm.customerName,
-        customerPhone: quickForm.customerPhone,
-        status: quickForm.status,
-        paidAmount: quickForm.paidAmount,
-        paymentMethod: quickForm.paymentMethod,
-        mabarQuota: quickForm.mabarQuota,
-        mabarFeePerPerson: quickForm.mabarFeePerPerson,
-        recurringWeeks: quickForm.recurringWeeks,
-      });
-      setBookingModal(null);
-      setQuickForm((prev) => ({
-        ...prev,
-        customerName: '',
-        customerPhone: '',
-      }));
-      await loadWorkspace();
-      setActiveBookingId(res.booking.id);
-      showToast(
-        res.createdCount > 1
-          ? `Member Rutin tersimpan untuk ${res.createdCount} minggu otomatis.${
-              res.linkedToGmail ? ' Ditautkan ke akun Gmail pemain.' : ''
-            }`
-          : `Jadwal tersimpan.${res.linkedToGmail ? ' Otomatis ditautkan ke riwayat Gmail pemain.' : ''}`
-      );
-    } catch (err) {
-      setModalError(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.');
-    } finally {
-      setModalBusy(false);
-    }
-  };
-
-  const handleAddPosItem = async (itemId: string) => {
-    if (!workspace || !activeBooking) return;
-    setPosUpgradePrompt(null);
-    try {
-      await api.addOpenBillItem(workspace.tenant.id, activeBooking.id, {
-        itemId,
-        qty: 1,
-      });
-      await loadWorkspace();
-      showToast('Item kantin ditambahkan ke Open Bill lapangan.');
-    } catch (err) {
-      const e = err as Error & { upgradeRequired?: boolean };
-      if (e.upgradeRequired) {
-        setPosUpgradePrompt(e.message);
-      } else {
-        showToast(e.message);
-      }
-    }
-  };
-
-  const handleSettlePayment = async (action?: string) => {
-    if (!workspace || !activeBooking) return;
-    try {
-      await api.payBooking(workspace.tenant.id, activeBooking.id, {
-        amount: payAmount,
-        method: payMethod,
-        action,
-      });
-      await loadWorkspace();
-      showToast(
-        action === 'approve_manual'
-          ? 'Transfer manual disetujui. Jadwal aktif di Layar TV.'
-          : 'Pembayaran dicatat ke kasir.'
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Gagal mencatat pembayaran.');
-    }
-  };
-
-  const handleToggleMabarPaid = async (participantId: string) => {
-    if (!workspace || !activeBooking) return;
-    await api.updateMabarParticipant(workspace.tenant.id, activeBooking.id, {
-      participantId,
+    if (!bookingModal || !workspace || modalBusy) return;
+    askConfirm({
+      title: 'Konfirmasi Simpan Jadwal Kasir',
+      message: `Simpan jadwal ${bookingModal.court.name} (${formatHourRange(
+        bookingModal.startHour,
+        bookingModal.endHour
+      )}) atas nama "${quickForm.customerName}"?`,
+      confirmLabel: 'Ya, Simpan Jadwal',
+      variant: 'primary',
+      onConfirm: async () => {
+        setModalBusy(true);
+        setModalError(null);
+        try {
+          const res = await api.createCashierBooking(workspace.tenant.id, {
+            courtId: bookingModal.court.id,
+            date,
+            startHour: bookingModal.startHour,
+            endHour: bookingModal.endHour,
+            bookingType: quickForm.bookingType,
+            customerName: quickForm.customerName,
+            customerPhone: quickForm.customerPhone,
+            status: quickForm.status,
+            paidAmount: quickForm.paidAmount,
+            paymentMethod: quickForm.paymentMethod,
+            mabarQuota: quickForm.mabarQuota,
+            mabarFeePerPerson: quickForm.mabarFeePerPerson,
+            recurringWeeks: quickForm.recurringWeeks,
+          });
+          setBookingModal(null);
+          setQuickForm((prev) => ({
+            ...prev,
+            customerName: '',
+            customerPhone: '',
+          }));
+          await loadWorkspace();
+          setActiveBookingId(res.booking.id);
+          showToast(
+            res.createdCount > 1
+              ? `Member Rutin tersimpan untuk ${res.createdCount} minggu otomatis.${
+                  res.linkedToGmail ? ' Ditautkan ke akun Gmail pemain.' : ''
+                }`
+              : `Jadwal tersimpan.${res.linkedToGmail ? ' Otomatis ditautkan ke riwayat Gmail pemain.' : ''}`
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Gagal menyimpan jadwal.';
+          setModalError(msg);
+          showToast(msg, 'error');
+        } finally {
+          setModalBusy(false);
+        }
+      },
     });
-    await loadWorkspace();
   };
 
-  const handleAddMabarParticipant = async (e: React.FormEvent) => {
+  const handleAddPosItem = (itemId: string) => {
+    if (!workspace || !activeBooking) return;
+    const item = workspace.posItems.find((i) => i.id === itemId);
+    askConfirm({
+      title: 'Tambah Item Kantin (Open Bill)',
+      message: `Tambahkan 1 ${item?.unit || 'item'} "${item?.name || 'produk'}" (${formatRp(
+        item?.price || 0
+      )}) ke billing ${activeBooking.customerName}?`,
+      confirmLabel: 'Ya, Tambahkan',
+      variant: 'primary',
+      onConfirm: async () => {
+        setPosUpgradePrompt(null);
+        try {
+          await api.addOpenBillItem(workspace.tenant.id, activeBooking.id, {
+            itemId,
+            qty: 1,
+          });
+          await loadWorkspace();
+          showToast('Item kantin ditambahkan ke billing sesi lapangan.');
+        } catch (err) {
+          const e = err as Error & { upgradeRequired?: boolean };
+          if (e.upgradeRequired) {
+            setPosUpgradePrompt(e.message);
+          }
+          showToast(e.message || 'Gagal menambah item kantin.', 'error');
+        }
+      },
+    });
+  };
+
+  const handleRemovePosItem = (openBillId: string, itemName: string, qtyToRemove?: number) => {
+    if (!workspace || !activeBooking) return;
+    askConfirm({
+      title: qtyToRemove ? 'Kurangi Jumlah Produk POS' : 'Hapus Produk POS dari Billing',
+      message: qtyToRemove
+        ? `Kurangi ${qtyToRemove}x "${itemName}" dari billing ${activeBooking.customerName}? Stok akan dikembalikan otomatis.`
+        : `Hapus seluruh "${itemName}" dari billing ${activeBooking.customerName}? Stok akan dikembalikan otomatis.`,
+      confirmLabel: qtyToRemove ? 'Ya, Kurangi' : 'Ya, Hapus Item',
+      variant: 'danger',
+      onConfirm: async () => {
+        try {
+          await api.removeOpenBillItem(
+            workspace.tenant.id,
+            activeBooking.id,
+            openBillId,
+            qtyToRemove
+          );
+          await loadWorkspace();
+          showToast(`Item POS "${itemName}" diperbarui & stok dikembalikan.`);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Gagal menghapus item POS.', 'error');
+        }
+      },
+    });
+  };
+
+  const handleAddToStandaloneCart = (itemId: string) => {
+    if (!workspace) return;
+    const item = workspace.posItems.find((i) => i.id === itemId);
+    if (!item) return;
+    if (item.stock <= 0) {
+      showToast(`Stok ${item.name} sedang habis.`, 'error');
+      return;
+    }
+    setStandaloneCart((prev) => {
+      const existing = prev.find((c) => c.itemId === item.id);
+      if (existing) {
+        if (existing.qty >= item.stock) {
+          showToast(`Maksimal stok tersedia untuk ${item.name} adalah ${item.stock}.`, 'error');
+          return prev;
+        }
+        return prev.map((c) => (c.itemId === item.id ? { ...c, qty: c.qty + 1 } : c));
+      }
+      return [
+        ...prev,
+        { itemId: item.id, name: item.name, unit: item.unit, price: item.price, qty: 1 },
+      ];
+    });
+  };
+
+  const handleUpdateStandaloneQty = (itemId: string, delta: number) => {
+    setStandaloneCart((prev) =>
+      prev
+        .map((c) => (c.itemId === itemId ? { ...c, qty: c.qty + delta } : c))
+        .filter((c) => c.qty > 0)
+    );
+  };
+
+  const handleRemoveStandaloneItem = (itemId: string) => {
+    setStandaloneCart((prev) => prev.filter((c) => c.itemId !== itemId));
+  };
+
+  const handleStandaloneCheckout = () => {
+    if (!workspace || standaloneCart.length === 0) return;
+    const total = standaloneCart.reduce((s, c) => s + c.price * c.qty, 0);
+    askConfirm({
+      title: 'Konfirmasi Bayar POS Langsung',
+      message: `Proses pembayaran POS kantin sebesar ${formatRp(
+        total
+      )} (${standaloneCart.reduce((s, c) => s + c.qty, 0)} item) via ${standaloneMethod.toUpperCase()}?`,
+      confirmLabel: 'Ya, Bayar POS',
+      variant: 'primary',
+      onConfirm: async () => {
+        setPosUpgradePrompt(null);
+        try {
+          await api.posStandaloneCheckout(workspace.tenant.id, {
+            items: standaloneCart.map((c) => ({ itemId: c.itemId, qty: c.qty })),
+            paymentMethod: standaloneMethod,
+            customerName: standaloneBuyer.trim() || undefined,
+          });
+          setStandaloneCart([]);
+          setStandaloneBuyer('');
+          await loadWorkspace();
+          showToast(`Penjualan POS langsung sebesar ${formatRp(total)} berhasil dicatat.`);
+        } catch (err) {
+          const e = err as Error & { upgradeRequired?: boolean };
+          if (e.upgradeRequired) {
+            setPosUpgradePrompt(e.message);
+          }
+          showToast(e.message || 'Gagal memproses pembayaran POS.', 'error');
+        }
+      },
+    });
+  };
+
+  const handleSettlePayment = (action?: string) => {
+    if (!workspace || !activeBooking) return;
+    const isApprove = action === 'approve_manual';
+    askConfirm({
+      title: isApprove ? 'Konfirmasi Setujui Transfer Manual' : 'Konfirmasi Catat Pembayaran',
+      message: isApprove
+        ? `Setujui pembayaran transfer manual untuk ${activeBooking.customerName} (${formatRp(
+            activeBooking.totalAmount
+          )}) agar jadwal menjadi LUNAS?`
+        : `Catat pembayaran sebesar ${formatRp(payAmount)} via ${payMethod.toUpperCase()} untuk ${
+            activeBooking.customerName
+          }?`,
+      confirmLabel: isApprove ? 'Ya, Approve Lunas' : 'Ya, Catat Pembayaran',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await api.payBooking(workspace.tenant.id, activeBooking.id, {
+            amount: payAmount,
+            method: payMethod,
+            action,
+          });
+          await loadWorkspace();
+          showToast(
+            isApprove
+              ? 'Transfer manual disetujui. Jadwal aktif di Layar TV.'
+              : 'Pembayaran dicatat ke kasir.'
+          );
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Gagal mencatat pembayaran.', 'error');
+        }
+      },
+    });
+  };
+
+  const handleToggleMabarPaid = (participantId: string) => {
+    if (!workspace || !activeBooking) return;
+    const participant = activeBooking.mabarParticipants.find((p) => p.id === participantId);
+    askConfirm({
+      title: 'Ubah Status Bayar Peserta Mabar',
+      message: `Ubah status pembayaran peserta "${participant?.name || 'Peserta'}" menjadi ${
+        participant?.paid ? 'BELUM BAYAR' : 'SUDAH BAYAR'
+      }?`,
+      confirmLabel: 'Ya, Ubah Status',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await api.updateMabarParticipant(workspace.tenant.id, activeBooking.id, {
+            participantId,
+          });
+          await loadWorkspace();
+          showToast('Status pembayaran peserta Mabar diperbarui.');
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Gagal mengubah status peserta Mabar.',
+            'error'
+          );
+        }
+      },
+    });
+  };
+
+  const handleAddMabarParticipant = (e: React.FormEvent) => {
     e.preventDefault();
     if (!workspace || !activeBooking || !newMabarName.trim()) return;
-    await api.updateMabarParticipant(workspace.tenant.id, activeBooking.id, {
-      addName: newMabarName.trim(),
-      addPhone: newMabarPhone.trim(),
+    const pName = newMabarName.trim();
+    const pPhone = newMabarPhone.trim();
+    askConfirm({
+      title: 'Tambah Peserta Mabar',
+      message: `Tambahkan "${pName}" ke daftar peserta sesi Mabar ini?`,
+      confirmLabel: 'Ya, Tambahkan',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await api.updateMabarParticipant(workspace.tenant.id, activeBooking.id, {
+            addName: pName,
+            addPhone: pPhone,
+          });
+          setNewMabarName('');
+          setNewMabarPhone('');
+          await loadWorkspace();
+          showToast(`Peserta Mabar "${pName}" berhasil ditambahkan.`);
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Gagal menambahkan peserta Mabar.',
+            'error'
+          );
+        }
+      },
     });
-    setNewMabarName('');
-    setNewMabarPhone('');
-    await loadWorkspace();
   };
 
-  const handleCloseShift = async (e: React.FormEvent) => {
+  const handleCloseShift = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
-    setShiftBusy(true);
-    try {
-      await api.closeCashierShift(workspace.tenant.id, {
-        date,
-        cashierName: shiftForm.cashierName,
-        shiftLabel: shiftForm.shiftLabel,
-        notes: shiftForm.notes,
-      });
-      setShiftModalOpen(false);
-      setShiftForm((prev) => ({ ...prev, notes: '' }));
-      await loadWorkspace();
-      showToast('Tutup shift kasir berhasil dicatat ke Audit Log.');
-    } catch (err) {
-      showToast((err as Error).message);
-    } finally {
-      setShiftBusy(false);
-    }
+    if (!workspace || shiftBusy) return;
+    askConfirm({
+      title: 'Konfirmasi Tutup Shift Kasir',
+      message: `Tutup "${shiftForm.shiftLabel}" (${date}) oleh ${shiftForm.cashierName} dan simpan rekap ke Audit Log?`,
+      confirmLabel: 'Ya, Tutup Shift',
+      variant: 'primary',
+      onConfirm: async () => {
+        setShiftBusy(true);
+        try {
+          await api.closeCashierShift(workspace.tenant.id, {
+            date,
+            cashierName: shiftForm.cashierName,
+            shiftLabel: shiftForm.shiftLabel,
+            notes: shiftForm.notes,
+          });
+          setShiftModalOpen(false);
+          setShiftForm((prev) => ({ ...prev, notes: '' }));
+          await loadWorkspace();
+          showToast('Tutup shift kasir berhasil dicatat ke Audit Log.');
+        } catch (err) {
+          showToast((err as Error).message || 'Gagal menutup shift.', 'error');
+        } finally {
+          setShiftBusy(false);
+        }
+      },
+    });
   };
 
-  const handleReschedule = async (e: React.FormEvent) => {
+  const handleReschedule = (e: React.FormEvent) => {
     e.preventDefault();
     if (!workspace || !activeBooking) return;
-    try {
-      await api.rescheduleBooking(workspace.tenant.id, activeBooking.id, {
-        date: rescheduleForm.date,
-        courtId: rescheduleForm.courtId || activeBooking.courtId,
-        startHour: Number(rescheduleForm.startHour),
-      });
-      setRescheduleOpen(false);
-      await loadWorkspace();
-      showToast('Jadwal berhasil dipindahkan (reschedule insidental).');
-    } catch (err) {
-      showToast((err as Error).message);
-    }
+    askConfirm({
+      title: 'Konfirmasi Reschedule Jadwal',
+      message: `Pindahkan jadwal "${activeBooking.customerName}" ke ${rescheduleForm.date} mulai pukul ${String(
+        rescheduleForm.startHour
+      ).padStart(2, '0')}:00?`,
+      confirmLabel: 'Ya, Pindahkan Jadwal',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await api.rescheduleBooking(workspace.tenant.id, activeBooking.id, {
+            date: rescheduleForm.date,
+            courtId: rescheduleForm.courtId || activeBooking.courtId,
+            startHour: Number(rescheduleForm.startHour),
+          });
+          setRescheduleOpen(false);
+          await loadWorkspace();
+          showToast('Jadwal berhasil dipindahkan (reschedule insidental).');
+        } catch (err) {
+          showToast((err as Error).message || 'Gagal memindahkan jadwal.', 'error');
+        }
+      },
+    });
   };
 
   const handleCancelBooking = (reason: string) => {
@@ -343,7 +540,7 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
           await loadWorkspace();
           showToast('Pesanan dibatalkan & slot kembali tersedia.');
         } catch (err) {
-          showToast((err as Error).message);
+          showToast((err as Error).message || 'Gagal membatalkan pesanan.', 'error');
         }
       },
     });
@@ -447,8 +644,22 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
 
       <div className="mx-auto max-w-[1440px] px-4 pt-6 sm:px-6">
       {toast && (
-        <div className="mb-4 border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-950 shadow-xs">
-          {toast}
+        <div
+          role="alert"
+          className={`mb-4 flex items-center justify-between gap-3 border-l-4 px-4 py-3 text-sm font-semibold shadow-xs ${
+            toast.type === 'success'
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+              : 'border-red-600 bg-red-50 text-red-950'
+          }`}
+        >
+          <span>{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-xs font-bold opacity-70 hover:opacity-100"
+          >
+            Tutup
+          </button>
         </div>
       )}
 
@@ -491,7 +702,46 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Main Split: Timeline Matrix (Left) + Open Bill POS / Settlement Panel (Right) */}
+      {/* Workspace Mode Tabs: Separated Sewa Lapangan vs POS Kantin (with Unified Billing) */}
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#212120] pb-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setCashierTab('courts')}
+            className={`inline-flex items-center gap-2 px-5 py-2.5 font-display text-xs font-black uppercase tracking-wider transition-colors ${
+              cashierTab === 'courts'
+                ? 'bg-[#212120] text-[#E0FF4F]'
+                : 'border border-[#212120]/25 bg-white text-[#212120] hover:bg-[#FAFAFA]'
+            }`}
+          >
+            <Calendar className="h-4 w-4" />
+            Sewa Lapangan ({workspace.bookings.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCashierTab('pos');
+              if (!activeBookingId && workspace.bookings[0]) {
+                setActiveBookingId(workspace.bookings[0].id);
+              }
+            }}
+            className={`inline-flex items-center gap-2 px-5 py-2.5 font-display text-xs font-black uppercase tracking-wider transition-colors ${
+              cashierTab === 'pos'
+                ? 'bg-[#212120] text-[#E0FF4F]'
+                : 'border border-[#212120]/25 bg-white text-[#212120] hover:bg-[#FAFAFA]'
+            }`}
+          >
+            <ShoppingBag className="h-4 w-4" />
+            POS Kantin &amp; Billing ({workspace.posItems.length} produk)
+          </button>
+        </div>
+        <span className="text-xs font-medium text-[#4F4F4E]">
+          Sewa lapangan &amp; POS terpisah, namun dapat digabung ke 1 billing pelunasan.
+        </span>
+      </div>
+
+      {/* TAB 1: SEWA LAPANGAN (MATRIKS + DETAIL BILLING SESI) */}
+      {cashierTab === 'courts' && (
       <div className="mt-5 grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="xl:col-span-8">
           {/* Legend */}
@@ -673,88 +923,79 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-[#212120]/15 pb-3">
                   <div className="flex items-center gap-2">
-                    <ShoppingBag className="h-5 w-5 text-[#212120]" />
+                    <Calendar className="h-5 w-5 text-[#212120]" />
                     <h2 className="text-base font-bold text-[#212120]">
-                      POS Kantin &amp; Gabung Nota
+                      Detail &amp; Billing Sewa Lapangan
                     </h2>
                   </div>
-                  <span className="bg-[#E0FF4F] px-2 py-0.5 text-[11px] font-bold text-[#212120]">
-                    Open Bill
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCashierTab('pos')}
+                    className="bg-[#E0FF4F] px-2.5 py-1 text-[11px] font-bold text-[#212120] hover:bg-[#BCD73C]"
+                  >
+                    Buka POS Kantin →
+                  </button>
                 </div>
 
                 <div className="border-l-4 border-[#212120] bg-[#EFF0EC] p-3 text-xs text-[#212120]">
-                  <strong>Cara Gabung Pembayaran (Sewa + Kantin):</strong> Klik salah satu jadwal lapangan di matriks kiri (atau pilih sesi di bawah), lalu klik <strong>+ Tambah</strong> pada item kantin. Total sewa &amp; kantin otomatis tergabung dalam 1 nota pelunasan.
+                  Klik salah satu jadwal di matriks kiri (atau pilih sesi di bawah) untuk melihat status sewa lapangan, verifikasi transfer, atau menggabungkan billing POS kantin.
                 </div>
 
                 {/* Quick Pick Active Bookings Today */}
                 <div>
                   <div className="text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
-                    Pilih Sesi Lapangan ({workspace.bookings.length} jadwal hari ini)
+                    Daftar Sesi Hari Ini ({workspace.bookings.length} jadwal)
                   </div>
                   {workspace.bookings.length === 0 ? (
                     <p className="mt-1.5 text-xs text-[#4F4F4E]">
                       Belum ada jadwal hari ini. Klik kotak <strong>+</strong> pada matriks untuk membuat booking baru.
                     </p>
                   ) : (
-                    <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto">
+                    <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
                       {workspace.bookings.map((b) => {
                         const courtName =
                           workspace.courts.find((c) => c.id === b.courtId)?.name || b.courtId;
+                        const courtNet =
+                          Math.max(0, b.baseAmount - b.discountAmount) + b.convenienceFee;
+                        const courtPaidOff = b.paidAmount >= courtNet;
+                        const rem = Math.max(0, b.totalAmount - b.paidAmount);
                         return (
                           <button
                             key={b.id}
                             type="button"
                             onClick={() => setActiveBookingId(b.id)}
-                            className="flex w-full items-center justify-between border border-[#212120]/20 bg-[#FAFAFA] px-3 py-2 text-left text-xs transition-colors hover:border-[#212120] hover:bg-[#E0FF4F]/30"
+                            className="flex w-full items-center justify-between border border-[#212120]/20 bg-[#FAFAFA] px-3 py-2.5 text-left text-xs transition-colors hover:border-[#212120] hover:bg-[#E0FF4F]/30"
                           >
                             <div>
                               <div className="font-bold text-[#212120]">
                                 {courtName} · {b.customerName}
                               </div>
-                              <div className="text-[#4F4F4E]">
-                                {formatHourRange(b.startHour, b.endHour)} · Total{' '}
-                                {formatRp(b.totalAmount)}
+                              <div className="mt-0.5 text-[#4F4F4E]">
+                                {formatHourRange(b.startHour, b.endHour)} · Sewa{' '}
+                                {courtPaidOff ? (
+                                  <span className="font-bold text-emerald-700">Lunas</span>
+                                ) : (
+                                  <span className="font-bold text-amber-700">
+                                    {formatRp(courtNet)}
+                                  </span>
+                                )}
+                                {b.posAmount > 0 && (
+                                  <span> · POS {formatRp(b.posAmount)}</span>
+                                )}
                               </div>
+                              {rem > 0 && (
+                                <div className="mt-0.5 font-bold text-red-700">
+                                  Sisa Bayar: {formatRp(rem)}
+                                  {courtPaidOff && b.posAmount > 0 ? ' (Hanya POS)' : ''}
+                                </div>
+                              )}
                             </div>
-                            <span className="bg-[#212120] px-2 py-1 text-[10px] font-bold text-[#E0FF4F]">
+                            <span className="shrink-0 bg-[#212120] px-2.5 py-1 text-[10px] font-bold text-[#E0FF4F]">
                               Buka Nota
                             </span>
                           </button>
                         );
                       })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Always-Visible Katalog Kantin Preview */}
-                <div className="border-t border-[#212120]/15 pt-3">
-                  <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
-                    <span>Katalog POS Kantin ({workspace.posItems.length} item)</span>
-                  </div>
-                  {workspace.posItems.length === 0 ? (
-                    <div className="mt-2 border border-[#212120]/15 bg-[#FAFAFA] p-3 text-xs text-[#4F4F4E]">
-                      Belum ada produk kantin. Tambahkan produk di{' '}
-                      <strong>Dasbor Pemilik → Kantin (POS)</strong>.
-                    </div>
-                  ) : (
-                    <div className="mt-2 grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto">
-                      {workspace.posItems.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between border border-[#212120]/15 px-3 py-2 text-xs"
-                        >
-                          <div>
-                            <div className="font-semibold text-[#212120]">{item.name}</div>
-                            <div className="text-[#4F4F4E]">
-                              Stok: {item.stock} {item.unit}
-                            </div>
-                          </div>
-                          <span className="font-bold tabular-nums text-[#212120]">
-                            {formatRp(item.price)}
-                          </span>
-                        </div>
-                      ))}
                     </div>
                   )}
                 </div>
@@ -970,157 +1211,632 @@ export const CashierMatrixWorkspace: React.FC<CashierMatrixWorkspaceProps> = ({
                   </div>
                 )}
 
-                {/* Open Bill Itemized Summary */}
-                <div className="space-y-1.5 border-b border-[#212120]/15 pb-3 text-xs">
-                  <div className="flex justify-between text-[#4F4F4E]">
-                    <span>Sewa Lapangan</span>
-                    <span className="font-display font-medium tabular-nums text-[#212120]">
-                      {formatRp(activeBooking.baseAmount)}
-                    </span>
-                  </div>
-                  {activeBooking.discountAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700">
-                      <span>Diskon ({activeBooking.voucherCode || 'Loyalitas'})</span>
-                      <span className="font-sans tabular-nums">
-                        -{formatRp(activeBooking.discountAmount)}
-                      </span>
-                    </div>
-                  )}
-                  {activeBooking.openBillItems.map((ob) => (
-                    <div key={ob.id} className="flex justify-between text-[#4F4F4E]">
-                      <span>
-                        {ob.qty}x {ob.itemName}
-                      </span>
-                      <span className="font-sans tabular-nums text-[#212120]">
-                        {formatRp(ob.subtotal)}
-                      </span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between border-t border-slate-100 pt-2 text-sm font-extrabold text-[#212120]">
-                    <span>Total Nota</span>
-                    <span className="font-sans tabular-nums">
-                      {formatRp(activeBooking.totalAmount)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-[#4F4F4E]">Sudah Dibayar</span>
-                    <span className="font-sans font-semibold tabular-nums text-emerald-700">
-                      {formatRp(activeBooking.paidAmount)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-xs font-bold">
-                    <span className="text-[#212120]">Sisa Tagihan</span>
-                    <span className="font-sans tabular-nums text-red-700">
-                      {formatRp(Math.max(0, activeBooking.totalAmount - activeBooking.paidAmount))}
-                    </span>
-                  </div>
-                </div>
+                {/* Separated Billing Summary: Sewa Lapangan vs POS Kantin */}
+                {(() => {
+                  const courtNet =
+                    Math.max(0, activeBooking.baseAmount - activeBooking.discountAmount) +
+                    activeBooking.convenienceFee;
+                  const courtPaid = Math.min(activeBooking.paidAmount, courtNet);
+                  const courtRemaining = Math.max(0, courtNet - courtPaid);
+                  const posPaid = Math.max(0, activeBooking.paidAmount - courtNet);
+                  const posRemaining = Math.max(0, activeBooking.posAmount - posPaid);
+                  const totalRemaining = Math.max(
+                    0,
+                    activeBooking.totalAmount - activeBooking.paidAmount
+                  );
+                  const onlyPosRemaining = courtRemaining === 0 && posRemaining > 0;
 
-                {/* Mini POS Kantin Quick Add */}
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#212120]">
-                      Mini POS Kantin (Gabung Nota)
-                    </span>
-                    <span className="text-xs text-[#4F4F4E]">1-Klik Tambah</span>
-                  </div>
-
-                  {posUpgradePrompt && (
-                    <div className="mt-2 rounded-none border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                      <p>{posUpgradePrompt}</p>
-                      <button
-                        type="button"
-                        onClick={() => onOpenOwnerUpgrade(workspace.tenant.id)}
-                        className="mt-2 rounded-md bg-[#212120] px-3 py-1.5 font-bold text-[#E0FF4F]"
-                      >
-                        Upgrade Paket Sekarang
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="mt-2 grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto">
-                    {workspace.posItems.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleAddPosItem(item.id)}
-                        className="flex items-center justify-between rounded-none border border-[#212120]/15 px-3 py-2 text-left text-xs transition-colors hover:border-[#212120] hover:bg-[#FAFAFA]"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate font-semibold text-[#212120]">
-                            {item.name}
+                  return (
+                    <>
+                      <div className="space-y-2 border-b border-[#212120]/15 pb-3 text-xs">
+                        {/* Block A: Sewa Lapangan */}
+                        <div className="border border-[#212120]/15 bg-[#FAFAFA] p-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-[#212120]">1. Sewa Lapangan</span>
+                            <span
+                              className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                courtRemaining === 0
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {courtRemaining === 0
+                                ? 'Sudah Lunas'
+                                : `Sisa ${formatRp(courtRemaining)}`}
+                            </span>
                           </div>
-                          <div className="text-xs text-[#4F4F4E]">
-                            Stok {item.stock} {item.unit}
+                          <div className="mt-1 flex justify-between text-[#4F4F4E]">
+                            <span>Tarif Lapangan</span>
+                            <span className="font-sans font-semibold tabular-nums text-[#212120]">
+                              {formatRp(activeBooking.baseAmount)}
+                            </span>
+                          </div>
+                          {activeBooking.discountAmount > 0 && (
+                            <div className="flex justify-between text-emerald-700">
+                              <span>Diskon ({activeBooking.voucherCode || 'Loyalitas'})</span>
+                              <span className="font-sans tabular-nums">
+                                -{formatRp(activeBooking.discountAmount)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Block B: Belanja POS Kantin */}
+                        <div className="border border-[#212120]/15 bg-[#FAFAFA] p-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-[#212120]">
+                              2. POS Kantin ({activeBooking.openBillItems.length} item)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPosMode('linked');
+                                setCashierTab('pos');
+                              }}
+                              className="bg-[#212120] px-2 py-0.5 text-[10px] font-bold text-[#E0FF4F] hover:bg-[#00434A]"
+                            >
+                              + Tambah POS
+                            </button>
+                          </div>
+
+                          {activeBooking.openBillItems.length === 0 ? (
+                            <p className="mt-1 text-[11px] text-[#4F4F4E]">
+                              Belum ada belanja kantin pada sesi ini.
+                            </p>
+                          ) : (
+                            <div className="mt-1.5 space-y-1.5">
+                              {activeBooking.openBillItems.map((ob) => (
+                                <div
+                                  key={ob.id}
+                                  className="flex items-center justify-between gap-2 border-t border-[#212120]/10 pt-1.5"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <span className="font-semibold text-[#212120]">
+                                      {ob.qty}x {ob.itemName}
+                                    </span>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    <span className="font-sans font-semibold tabular-nums text-[#212120]">
+                                      {formatRp(ob.subtotal)}
+                                    </span>
+                                    {ob.qty > 1 && (
+                                      <button
+                                        type="button"
+                                        title="Kurangi 1"
+                                        onClick={() => handleRemovePosItem(ob.id, ob.itemName, 1)}
+                                        className="border border-[#212120]/25 bg-white p-0.5 text-[#212120] hover:bg-[#EFF0EC]"
+                                      >
+                                        <Minus className="h-3 w-3" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      title="Hapus produk POS"
+                                      onClick={() => handleRemovePosItem(ob.id, ob.itemName)}
+                                      className="border border-red-300 bg-white p-0.5 text-red-700 hover:bg-red-50"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                              <div className="flex justify-between border-t border-[#212120]/15 pt-1 font-bold text-[#212120]">
+                                <span>Subtotal POS</span>
+                                <span className="font-sans tabular-nums">
+                                  {formatRp(activeBooking.posAmount)}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Grand Billing Total */}
+                        <div className="space-y-1 pt-1">
+                          <div className="flex justify-between text-[#4F4F4E]">
+                            <span>Total Gabungan (Sewa + POS)</span>
+                            <span className="font-sans font-semibold tabular-nums text-[#212120]">
+                              {formatRp(activeBooking.totalAmount)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-xs">
+                            <span className="text-[#4F4F4E]">Sudah Dibayar</span>
+                            <span className="font-sans font-semibold tabular-nums text-emerald-700">
+                              {formatRp(activeBooking.paidAmount)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between border-t border-[#212120]/15 pt-1.5 text-sm font-extrabold">
+                            <span className="text-[#212120]">
+                              {onlyPosRemaining ? 'Sisa Bayar (Hanya POS)' : 'Sisa Tagihan'}
+                            </span>
+                            <span
+                              className={`font-sans tabular-nums ${
+                                totalRemaining > 0 ? 'text-red-700' : 'text-emerald-700'
+                              }`}
+                            >
+                              {formatRp(totalRemaining)}
+                            </span>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className="font-sans font-bold tabular-nums text-[#212120]">
-                            {formatRp(item.price)}
-                          </span>
-                          <Plus className="h-3.5 w-3.5 text-emerald-700" />
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Mixed Settlement + Split Bill */}
-                <div className="border-t border-[#212120]/15 pt-3">
-                  <div className="flex items-center justify-between text-xs text-[#4F4F4E]">
-                    <span>Kalkulator Split Bill</span>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min={2}
-                        max={12}
-                        value={splitCount}
-                        onChange={(e) => setSplitCount(Math.max(2, Number(e.target.value) || 2))}
-                        className="w-12 rounded border border-[#212120]/25 px-1.5 py-0.5 text-center font-sans text-xs"
-                      />
-                      <span>orang =</span>
-                      <span className="font-sans font-bold tabular-nums text-[#212120]">
-                        {formatRp(Math.ceil(activeBooking.totalAmount / splitCount))}/org
-                      </span>
-                    </div>
-                  </div>
-
-                  {activeBooking.totalAmount > activeBooking.paidAmount && (
-                    <div className="mt-3 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="number"
-                          value={payAmount}
-                          onChange={(e) => setPayAmount(Number(e.target.value) || 0)}
-                          className="rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-xs font-semibold tabular-nums"
-                        />
-                        <select
-                          value={payMethod}
-                          onChange={(e) => setPayMethod(e.target.value)}
-                          className="rounded-none border border-[#212120]/25 bg-white px-2.5 py-2 text-xs font-semibold"
-                        >
-                          <option value="cash">Tunai Kasir</option>
-                          <option value="static_qris">QRIS Kasir</option>
-                          <option value="edc">EDC / Debit</option>
-                          <option value="manual_transfer">Transfer Bank</option>
-                        </select>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleSettlePayment()}
-                        className="flex w-full items-center justify-center gap-2 rounded-none bg-[#212120] px-4 py-2.5 text-xs font-bold text-[#E0FF4F] transition-opacity hover:opacity-90"
-                      >
-                        <CreditCard className="h-4 w-4" />
-                        Terima Pembayaran ({formatRp(payAmount)})
-                      </button>
-                    </div>
-                  )}
-                </div>
+
+                      {/* Mixed Settlement + Split Bill */}
+                      <div className="pt-1">
+                        <div className="flex items-center justify-between text-xs text-[#4F4F4E]">
+                          <span>Kalkulator Split Bill</span>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={2}
+                              max={12}
+                              value={splitCount}
+                              onChange={(e) =>
+                                setSplitCount(Math.max(2, Number(e.target.value) || 2))
+                              }
+                              className="w-12 rounded border border-[#212120]/25 px-1.5 py-0.5 text-center font-sans text-xs"
+                            />
+                            <span>orang =</span>
+                            <span className="font-sans font-bold tabular-nums text-[#212120]">
+                              {formatRp(Math.ceil(activeBooking.totalAmount / splitCount))}/org
+                            </span>
+                          </div>
+                        </div>
+
+                        {totalRemaining > 0 && (
+                          <div className="mt-3 space-y-2">
+                            {onlyPosRemaining && (
+                              <div className="border-l-4 border-emerald-600 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+                                Sewa lapangan sudah LUNAS. Pelanggan hanya perlu membayar tagihan POS Kantin sebesar{' '}
+                                <strong>{formatRp(posRemaining)}</strong>.
+                              </div>
+                            )}
+                            <div className="grid grid-cols-2 gap-2">
+                              <input
+                                type="number"
+                                value={payAmount}
+                                onChange={(e) => setPayAmount(Number(e.target.value) || 0)}
+                                className="rounded-none border border-[#212120]/25 px-3 py-2 font-sans text-xs font-semibold tabular-nums"
+                              />
+                              <select
+                                value={payMethod}
+                                onChange={(e) => setPayMethod(e.target.value)}
+                                className="rounded-none border border-[#212120]/25 bg-white px-2.5 py-2 text-xs font-semibold"
+                              >
+                                <option value="cash">Tunai Kasir</option>
+                                <option value="static_qris">QRIS Kasir</option>
+                                <option value="edc">EDC / Debit</option>
+                                <option value="manual_transfer">Transfer Bank</option>
+                              </select>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleSettlePayment()}
+                              className="flex w-full items-center justify-center gap-2 rounded-none bg-[#212120] px-4 py-2.5 text-xs font-bold text-[#E0FF4F] transition-opacity hover:opacity-90"
+                            >
+                              <CreditCard className="h-4 w-4" />
+                              {onlyPosRemaining
+                                ? `Bayar POS Kantin (${formatRp(payAmount)})`
+                                : `Terima Pembayaran (${formatRp(payAmount)})`}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>
         </div>
       </div>
+      )}
+
+      {/* TAB 2: POS KANTIN TERPISAH (BISA GABUNG BILLING LAPANGAN ATAU BELI LANGSUNG) */}
+      {cashierTab === 'pos' && (
+        <div className="mt-5 grid grid-cols-1 gap-6 xl:grid-cols-12">
+          {/* Left: Katalog Produk POS Kantin */}
+          <div className="border border-[#212120]/15 bg-white p-5 xl:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#212120]/15 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-[#212120]">
+                  Katalog Produk POS Kantin ({workspace.posItems.length} item)
+                </h2>
+                <p className="text-xs text-[#4F4F4E]">
+                  {posMode === 'linked'
+                    ? 'Mode Gabung Billing: klik + Tambah untuk memasukkan produk ke nota sesi lapangan terpilih.'
+                    : 'Mode Beli Langsung: klik + Tambah untuk memasukkan produk ke keranjang POS walk-in.'}
+                </p>
+              </div>
+              <span className="bg-[#E0FF4F] px-2.5 py-1 text-[11px] font-bold uppercase text-[#212120]">
+                {posMode === 'linked' ? 'Gabung Sesi Lapangan' : 'POS Langsung'}
+              </span>
+            </div>
+
+            {posUpgradePrompt && (
+              <div className="mt-3 border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                <p>{posUpgradePrompt}</p>
+                <button
+                  type="button"
+                  onClick={() => onOpenOwnerUpgrade(workspace.tenant.id)}
+                  className="mt-2 bg-[#212120] px-3 py-1.5 font-bold text-[#E0FF4F]"
+                >
+                  Upgrade Paket Sekarang
+                </button>
+              </div>
+            )}
+
+            {workspace.posItems.length === 0 ? (
+              <div className="mt-4 border border-[#212120]/15 bg-[#FAFAFA] p-6 text-center text-xs text-[#4F4F4E]">
+                Belum ada produk kantin. Tambahkan produk di{' '}
+                <strong>Dasbor Pemilik → Kantin (POS)</strong>.
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {workspace.posItems.map((item) => {
+                  const outOfStock = item.stock <= 0;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 border border-[#212120]/15 bg-[#FAFAFA] p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-[#212120]">
+                          {item.name}
+                        </div>
+                        <div className="mt-0.5 text-xs text-[#4F4F4E]">
+                          Stok:{' '}
+                          <strong className={outOfStock ? 'text-red-700' : 'text-[#212120]'}>
+                            {item.stock} {item.unit}
+                          </strong>
+                        </div>
+                        <div className="mt-1 font-sans text-sm font-extrabold tabular-nums text-[#00434A]">
+                          {formatRp(item.price)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={outOfStock || (posMode === 'linked' && !activeBooking)}
+                        onClick={() =>
+                          posMode === 'linked'
+                            ? handleAddPosItem(item.id)
+                            : handleAddToStandaloneCart(item.id)
+                        }
+                        className="inline-flex shrink-0 items-center gap-1 bg-[#212120] px-3 py-2 text-xs font-bold text-[#E0FF4F] hover:bg-[#00434A] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Tambah
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Billing & Keranjang POS (Mode Gabung Sesi vs Beli Langsung) */}
+          <div className="border border-[#212120]/15 bg-white p-5 xl:col-span-5">
+            {/* 2-Mode Switcher */}
+            <div className="grid grid-cols-2 border border-[#212120]/20 bg-[#EFF0EC]">
+              <button
+                type="button"
+                onClick={() => setPosMode('linked')}
+                className={`py-2.5 text-xs font-bold uppercase tracking-wider transition-colors ${
+                  posMode === 'linked'
+                    ? 'bg-[#212120] text-[#E0FF4F]'
+                    : 'text-[#212120] hover:bg-white'
+                }`}
+              >
+                Gabung Sesi Lapangan
+              </button>
+              <button
+                type="button"
+                onClick={() => setPosMode('standalone')}
+                className={`py-2.5 text-xs font-bold uppercase tracking-wider transition-colors ${
+                  posMode === 'standalone'
+                    ? 'bg-[#212120] text-[#E0FF4F]'
+                    : 'text-[#212120] hover:bg-white'
+                }`}
+              >
+                Beli POS Langsung ({standaloneCart.reduce((s, c) => s + c.qty, 0)})
+              </button>
+            </div>
+
+            {posMode === 'linked' ? (
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label className="text-xs font-bold uppercase tracking-wider text-[#4F4F4E]">
+                    Pilih Sesi Lapangan Untuk Digabung
+                  </label>
+                  <select
+                    value={activeBookingId || ''}
+                    onChange={(e) => setActiveBookingId(e.target.value || null)}
+                    className="mt-1.5 w-full border border-[#212120]/25 bg-white px-3 py-2 text-xs font-bold text-[#212120]"
+                  >
+                    <option value="">-- Pilih Jadwal Lapangan Hari Ini --</option>
+                    {workspace.bookings.map((b) => {
+                      const cName =
+                        workspace.courts.find((c) => c.id === b.courtId)?.name || b.courtId;
+                      return (
+                        <option key={b.id} value={b.id}>
+                          {cName} · {b.customerName} ({formatHourRange(b.startHour, b.endHour)})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {!activeBooking ? (
+                  <div className="border border-dashed border-[#212120]/25 bg-[#FAFAFA] p-5 text-center text-xs text-[#4F4F4E]">
+                    Pilih salah satu jadwal lapangan di atas untuk menggabungkan belanja POS ke billing lapangan, atau pindah ke tab <strong>Beli POS Langsung</strong>.
+                  </div>
+                ) : (() => {
+                  const courtNet =
+                    Math.max(0, activeBooking.baseAmount - activeBooking.discountAmount) +
+                    activeBooking.convenienceFee;
+                  const courtPaid = Math.min(activeBooking.paidAmount, courtNet);
+                  const courtRemaining = Math.max(0, courtNet - courtPaid);
+                  const posPaid = Math.max(0, activeBooking.paidAmount - courtNet);
+                  const posRemaining = Math.max(0, activeBooking.posAmount - posPaid);
+                  const totalRemaining = Math.max(
+                    0,
+                    activeBooking.totalAmount - activeBooking.paidAmount
+                  );
+                  const onlyPosRemaining = courtRemaining === 0 && posRemaining > 0;
+
+                  return (
+                    <div className="space-y-3 text-xs">
+                      {/* Item POS terpilih dengan tombol Kurangi & Hapus */}
+                      <div className="border border-[#212120]/15 bg-[#FAFAFA] p-3">
+                        <div className="flex items-center justify-between font-bold text-[#212120]">
+                          <span>Produk POS Terpilih ({activeBooking.openBillItems.length})</span>
+                          <span className="font-sans tabular-nums">
+                            {formatRp(activeBooking.posAmount)}
+                          </span>
+                        </div>
+                        {activeBooking.openBillItems.length === 0 ? (
+                          <p className="mt-2 text-[#4F4F4E]">
+                            Klik tombol <strong>+ Tambah</strong> di katalog sebelah kiri.
+                          </p>
+                        ) : (
+                          <div className="mt-2 space-y-2">
+                            {activeBooking.openBillItems.map((ob) => (
+                              <div
+                                key={ob.id}
+                                className="flex items-center justify-between gap-2 border-t border-[#212120]/10 pt-2"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-bold text-[#212120]">{ob.itemName}</div>
+                                  <div className="text-[11px] text-[#4F4F4E]">
+                                    {ob.qty} x {formatRp(ob.unitPrice)} ={' '}
+                                    <strong className="text-[#212120]">
+                                      {formatRp(ob.subtotal)}
+                                    </strong>
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {ob.qty > 1 && (
+                                    <button
+                                      type="button"
+                                      title="Kurangi 1"
+                                      onClick={() => handleRemovePosItem(ob.id, ob.itemName, 1)}
+                                      className="border border-[#212120]/25 bg-white px-2 py-1 text-[11px] font-bold text-[#212120] hover:bg-[#EFF0EC]"
+                                    >
+                                      -1
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    title="Hapus produk POS"
+                                    onClick={() => handleRemovePosItem(ob.id, ob.itemName)}
+                                    className="inline-flex items-center gap-1 border border-red-300 bg-white px-2 py-1 text-[11px] font-bold text-red-700 hover:bg-red-50"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                    Hapus
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Rincian Billing Terpisah: Sewa vs POS */}
+                      <div className="space-y-1.5 border border-[#212120]/15 p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#4F4F4E]">Sewa Lapangan</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-sans font-semibold tabular-nums text-[#212120]">
+                              {formatRp(courtNet)}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                courtRemaining === 0
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {courtRemaining === 0 ? 'Lunas' : `Sisa ${formatRp(courtRemaining)}`}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#4F4F4E]">Belanja POS Kantin</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-sans font-semibold tabular-nums text-[#212120]">
+                              {formatRp(activeBooking.posAmount)}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                posRemaining === 0
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-red-100 text-red-800'
+                              }`}
+                            >
+                              {posRemaining === 0 ? 'Lunas' : `Sisa ${formatRp(posRemaining)}`}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex justify-between border-t border-[#212120]/15 pt-1.5 text-[#4F4F4E]">
+                          <span>Sudah Dibayar</span>
+                          <span className="font-sans font-semibold tabular-nums text-emerald-700">
+                            {formatRp(activeBooking.paidAmount)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between border-t border-[#212120]/15 pt-1.5 text-sm font-extrabold">
+                          <span className="text-[#212120]">
+                            {onlyPosRemaining ? 'Yang Harus Dibayar (Hanya POS)' : 'Sisa Tagihan Gabungan'}
+                          </span>
+                          <span
+                            className={`font-sans tabular-nums ${
+                              totalRemaining > 0 ? 'text-red-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatRp(totalRemaining)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {totalRemaining > 0 && (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="number"
+                              value={payAmount}
+                              onChange={(e) => setPayAmount(Number(e.target.value) || 0)}
+                              className="border border-[#212120]/25 px-3 py-2 font-sans text-xs font-semibold tabular-nums"
+                            />
+                            <select
+                              value={payMethod}
+                              onChange={(e) => setPayMethod(e.target.value)}
+                              className="border border-[#212120]/25 bg-white px-2.5 py-2 text-xs font-semibold"
+                            >
+                              <option value="cash">Tunai Kasir</option>
+                              <option value="static_qris">QRIS Kasir</option>
+                              <option value="edc">EDC / Debit</option>
+                              <option value="manual_transfer">Transfer Bank</option>
+                            </select>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSettlePayment()}
+                            className="flex w-full items-center justify-center gap-2 bg-[#212120] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F] hover:bg-[#00434A]"
+                          >
+                            <CreditCard className="h-4 w-4" />
+                            {onlyPosRemaining
+                              ? `Bayar POS Kantin (${formatRp(payAmount)})`
+                              : `Bayar Tagihan Gabungan (${formatRp(payAmount)})`}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+              /* Standalone Walk-in POS Cart */
+              <div className="mt-4 space-y-3 text-xs">
+                <div>
+                  <label className="font-bold text-[#212120]">
+                    Nama Pembeli <span className="font-normal text-[#4F4F4E]">(Opsional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Contoh: Pengunjung Walk-in"
+                    value={standaloneBuyer}
+                    onChange={(e) => setStandaloneBuyer(e.target.value)}
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <div className="border border-[#212120]/15 bg-[#FAFAFA] p-3">
+                  <div className="font-bold text-[#212120]">
+                    Keranjang POS ({standaloneCart.reduce((s, c) => s + c.qty, 0)} item)
+                  </div>
+                  {standaloneCart.length === 0 ? (
+                    <p className="mt-2 text-[#4F4F4E]">
+                      Klik <strong>+ Tambah</strong> pada produk di sebelah kiri untuk membuat transaksi POS tanpa sewa lapangan.
+                    </p>
+                  ) : (
+                    <div className="mt-2 space-y-2">
+                      {standaloneCart.map((c) => (
+                        <div
+                          key={c.itemId}
+                          className="flex items-center justify-between gap-2 border-t border-[#212120]/10 pt-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-[#212120]">{c.name}</div>
+                            <div className="text-[11px] text-[#4F4F4E]">
+                              {c.qty} x {formatRp(c.price)} ={' '}
+                              <strong className="text-[#212120]">
+                                {formatRp(c.qty * c.price)}
+                              </strong>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateStandaloneQty(c.itemId, -1)}
+                              className="border border-[#212120]/25 bg-white p-1 hover:bg-[#EFF0EC]"
+                              title="Kurangi 1"
+                            >
+                              <Minus className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateStandaloneQty(c.itemId, 1)}
+                              className="border border-[#212120]/25 bg-white p-1 hover:bg-[#EFF0EC]"
+                              title="Tambah 1"
+                            >
+                              <Plus className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveStandaloneItem(c.itemId)}
+                              className="border border-red-300 bg-white p-1 text-red-700 hover:bg-red-50"
+                              title="Hapus item"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {standaloneCart.length > 0 && (
+                  <div className="space-y-2 border-t border-[#212120]/15 pt-3">
+                    <div className="flex justify-between text-sm font-extrabold text-[#212120]">
+                      <span>Total Bayar POS</span>
+                      <span className="font-sans tabular-nums">
+                        {formatRp(standaloneCart.reduce((s, c) => s + c.price * c.qty, 0))}
+                      </span>
+                    </div>
+                    <select
+                      value={standaloneMethod}
+                      onChange={(e) => setStandaloneMethod(e.target.value)}
+                      className="w-full border border-[#212120]/25 bg-white px-3 py-2 text-xs font-semibold"
+                    >
+                      <option value="cash">Tunai Kasir</option>
+                      <option value="static_qris">QRIS Kasir</option>
+                      <option value="edc">EDC / Debit</option>
+                      <option value="manual_transfer">Transfer Bank</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleStandaloneCheckout}
+                      className="flex w-full items-center justify-center gap-2 bg-[#212120] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F] hover:bg-[#00434A]"
+                    >
+                      <CreditCard className="h-4 w-4" />
+                      Bayar POS Sekarang (
+                      {formatRp(standaloneCart.reduce((s, c) => s + c.price * c.qty, 0))})
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 3-Click Quick Booking Modal */}
       {bookingModal && (

@@ -645,6 +645,16 @@ async function startServer() {
     const state = dbEngine.getState();
     const user = state.players.find((p) => p.email.toLowerCase() === cleanEmail);
     if (!user) {
+      const staffWithoutAccount = state.staff.find(
+        (s) => s.active && s.email.toLowerCase() === cleanEmail
+      );
+      if (staffWithoutAccount) {
+        res.status(401).json({
+          error:
+            'Akun staf ini belum memiliki password di database. Minta Owner GOR mengatur password di menu Staf & Shift, atau masuk dengan Google.',
+        });
+        return;
+      }
       res.status(401).json({ error: 'Email atau password salah.' });
       return;
     }
@@ -1938,7 +1948,6 @@ async function startServer() {
         });
       }
 
-      item.stock = Math.max(0, item.stock - quantity);
       booking.posAmount = booking.openBillItems.reduce((s, i) => s + i.subtotal, 0);
       booking.totalAmount =
         Math.max(0, booking.baseAmount - booking.discountAmount) +
@@ -1958,6 +1967,194 @@ async function startServer() {
 
       await dbEngine.commit();
       res.json({ booking });
+    }
+  );
+
+  // Remove or decrement POS Kantin item from Open Bill (restores stock!)
+  app.delete(
+    '/api/tenants/:tenantId/bookings/:bookingId/open-bill/:openBillId',
+    requireTenantRole(['cashier', 'owner', 'super_admin'], 'cashier'),
+    async (req: Request, res: Response) => {
+      const state = dbEngine.getState();
+      const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+      const booking = state.bookings.find(
+        (b) => b.id === req.params.bookingId && b.tenantId === req.params.tenantId
+      );
+      if (!tenant || !booking) {
+        res.status(404).json({ error: 'Booking tidak ditemukan.' });
+        return;
+      }
+
+      const idx = booking.openBillItems.findIndex((ob) => ob.id === req.params.openBillId);
+      if (idx < 0) {
+        res.status(404).json({ error: 'Item POS tidak ditemukan di nota ini.' });
+        return;
+      }
+
+      const target = booking.openBillItems[idx];
+      const reqQty = req.query.qty ? Number(req.query.qty) : target.qty;
+      const removeQty = Math.max(1, Math.min(target.qty, Number.isFinite(reqQty) ? Math.round(reqQty) : target.qty));
+
+      if (removeQty >= target.qty) {
+        booking.openBillItems.splice(idx, 1);
+      } else {
+        target.qty -= removeQty;
+        target.subtotal = target.qty * target.unitPrice;
+      }
+
+      // Restore stock & log StockMovement IN (Retur/Hapus POS)
+      const posItem = state.posItems.find(
+        (i) => i.id === target.itemId && i.tenantId === tenant.id
+      );
+      if (posItem) {
+        posItem.stock += removeQty;
+      }
+      state.stockMovements = state.stockMovements || [];
+      state.stockMovements.unshift({
+        id: generateId('sm'),
+        tenantId: tenant.id,
+        itemId: target.itemId,
+        itemName: target.itemName,
+        type: 'in',
+        qty: removeQty,
+        buyPrice: posItem?.buyPrice ?? 0,
+        sellPrice: target.unitPrice,
+        note: `Hapus/Batal item POS Open Bill - ${booking.customerName}`,
+        actorName: 'Kasir GOR',
+        createdAt: new Date().toISOString(),
+      });
+
+      booking.posAmount = booking.openBillItems.reduce((s, i) => s + i.subtotal, 0);
+      booking.totalAmount =
+        Math.max(0, booking.baseAmount - booking.discountAmount) +
+        booking.posAmount +
+        booking.convenienceFee;
+      if (booking.paidAmount >= booking.totalAmount && booking.status === 'dp') {
+        booking.status = 'paid';
+      }
+
+      addAudit(
+        tenant.id,
+        'Kasir Kantin',
+        'cashier',
+        'POS_OPEN_BILL_REMOVE',
+        `Hapus ${removeQty}x ${target.itemName} dari nota ${booking.customerName} (stok dikembalikan)`
+      );
+
+      await dbEngine.commit();
+      res.json({ booking });
+    }
+  );
+
+  // Standalone POS Kantin Checkout (Walk-in Canteen Purchase without Court Booking)
+  app.post(
+    '/api/tenants/:tenantId/pos-checkout',
+    requireTenantRole(['cashier', 'owner', 'super_admin'], 'cashier'),
+    async (req: Request, res: Response) => {
+      const state = dbEngine.getState();
+      const tenant = state.tenants.find((t) => t.id === req.params.tenantId);
+      if (!tenant) {
+        res.status(404).json({ error: 'GOR tidak ditemukan.' });
+        return;
+      }
+      const plan = state.plans.find((p) => p.id === tenant.subscriptionPlanId);
+      if (plan && !plan.hasPos) {
+        res.status(402).json({
+          error: 'Fitur POS Kantin tersedia mulai paket Growth (Rp50.000/bulan).',
+          upgradeRequired: true,
+        });
+        return;
+      }
+
+      const { items, paymentMethod, customerName } = req.body ?? {};
+      if (!Array.isArray(items) || items.length === 0) {
+        res.status(400).json({ error: 'Keranjang POS kosong.' });
+        return;
+      }
+
+      const buyer = String(customerName || 'Pembeli Kantin Walk-in').trim().slice(0, 60);
+      const method: PaymentMethod =
+        paymentMethod === 'manual_transfer' ||
+        paymentMethod === 'static_qris' ||
+        paymentMethod === 'edc' ||
+        paymentMethod === 'pg_qris'
+          ? paymentMethod
+          : 'cash';
+
+      // Validate all items first
+      const resolved: Array<{ item: (typeof state.posItems)[number]; qty: number }> = [];
+      for (const entry of items) {
+        const item = state.posItems.find(
+          (i) => i.id === entry?.itemId && i.tenantId === tenant.id
+        );
+        const qty = Math.max(1, Math.min(99, Math.round(Number(entry?.qty) || 1)));
+        if (!item) {
+          res.status(404).json({ error: 'Salah satu produk kantin tidak ditemukan.' });
+          return;
+        }
+        if (item.stock < qty) {
+          res.status(400).json({
+            error: `Stok ${item.name} tidak mencukupi (tersisa ${item.stock} ${item.unit}).`,
+          });
+          return;
+        }
+        resolved.push({ item, qty });
+      }
+
+      let totalAmount = 0;
+      const receiptId = generateId('pospay');
+      state.stockMovements = state.stockMovements || [];
+
+      for (const { item, qty } of resolved) {
+        item.stock = Math.max(0, item.stock - qty);
+        totalAmount += item.price * qty;
+        state.stockMovements.unshift({
+          id: generateId('sm'),
+          tenantId: tenant.id,
+          itemId: item.id,
+          itemName: item.name,
+          type: 'out',
+          qty,
+          buyPrice: item.buyPrice ?? 0,
+          sellPrice: item.price,
+          note: `Penjualan POS Langsung (${method.toUpperCase()}) - ${buyer}`,
+          actorName: 'Kasir Kantin',
+          createdAt: new Date().toISOString(),
+        });
+      }
+
+      state.payments.unshift({
+        id: generateId('pay'),
+        tenantId: tenant.id,
+        bookingId: receiptId,
+        method,
+        amount: totalAmount,
+        convenienceFee: 0,
+        status: 'verified',
+        proofUrl: null,
+        pgRefId: null,
+        verifiedBy: 'Kasir Kantin',
+        paidAt: new Date().toISOString(),
+      });
+
+      addAudit(
+        tenant.id,
+        'Kasir Kantin',
+        'cashier',
+        'POS_STANDALONE_SALE',
+        `Penjualan POS langsung (${buyer}) sebesar Rp${totalAmount.toLocaleString('id-ID')} via ${method.toUpperCase()}`
+      );
+
+      await dbEngine.commit();
+      res.status(201).json({
+        receipt: {
+          id: receiptId,
+          customerName: buyer,
+          paymentMethod: method,
+          totalAmount,
+          itemCount: resolved.reduce((s, r) => s + r.qty, 0),
+        },
+      });
     }
   );
 
@@ -2557,11 +2754,16 @@ async function startServer() {
       });
       return;
     }
-    const { name, email, role, shift } = req.body ?? {};
+    const { name, email, role, shift, password } = req.body ?? {};
     const cleanName = String(name || '').trim().slice(0, 60);
     const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawPassword = typeof password === 'string' ? password.trim() : '';
     if (cleanName.length < 2 || !cleanEmail.includes('@')) {
       res.status(400).json({ error: 'Nama dan email staf valid wajib diisi.' });
+      return;
+    }
+    if (rawPassword && rawPassword.length < 6) {
+      res.status(400).json({ error: 'Password minimal 6 karakter.' });
       return;
     }
     const member = {
@@ -2574,9 +2776,44 @@ async function startServer() {
       active: true,
     };
     state.staff.push(member);
-    addAudit(tenant.id, 'Owner GOR', 'owner', 'ADD_STAFF', `Tambah akun ${member.role} ${member.name} (${member.email})`);
+
+    // Sync staff login account in players table (supports Gmail & manual email+password)
+    const existingPlayer = state.players.find(
+      (p) => p.email.toLowerCase() === cleanEmail
+    );
+    if (existingPlayer) {
+      existingPlayer.name = cleanName;
+      existingPlayer.role = member.role;
+      existingPlayer.tenantId = tenant.id;
+      if (rawPassword) {
+        existingPlayer.passwordHash = hashPassword(rawPassword);
+      }
+    } else {
+      state.players.push({
+        id: generateId('p'),
+        googleId: rawPassword
+          ? `local-${crypto.randomUUID().slice(0, 12)}`
+          : `pending-${crypto.randomUUID().slice(0, 12)}`,
+        email: cleanEmail,
+        name: cleanName,
+        phoneWa: '',
+        avatarUrl: '',
+        role: member.role,
+        tenantId: tenant.id,
+        passwordHash: rawPassword ? hashPassword(rawPassword) : null,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    addAudit(
+      tenant.id,
+      'Owner GOR',
+      'owner',
+      'ADD_STAFF',
+      `Tambah akun ${member.role} ${member.name} (${member.email})${rawPassword ? ' dengan password manual/auto' : ''}`
+    );
     await dbEngine.commit();
-    res.status(201).json({ staff: member });
+    res.status(201).json({ staff: member, passwordSet: Boolean(rawPassword) });
   });
 
   app.patch('/api/tenants/:tenantId/staff/:staffId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
@@ -2588,7 +2825,13 @@ async function startServer() {
       res.status(404).json({ error: 'Akun staf tidak ditemukan.' });
       return;
     }
-    const { name, email, role, shift } = req.body ?? {};
+    const prevEmail = member.email.toLowerCase();
+    const { name, email, role, shift, password } = req.body ?? {};
+    const rawPassword = typeof password === 'string' ? password.trim() : '';
+    if (rawPassword && rawPassword.length < 6) {
+      res.status(400).json({ error: 'Password minimal 6 karakter.' });
+      return;
+    }
     if (typeof name === 'string' && name.trim().length >= 2) {
       member.name = name.trim().slice(0, 60);
     }
@@ -2597,26 +2840,48 @@ async function startServer() {
     }
     if (role === 'owner' || role === 'cashier') {
       member.role = role;
-      const linkedPlayer = state.players.find(
-        (p) => p.email.toLowerCase() === member.email.toLowerCase()
-      );
-      if (linkedPlayer) {
-        linkedPlayer.role = role;
-        linkedPlayer.tenantId = member.tenantId;
-      }
     }
     if (typeof shift === 'string' && shift.trim()) {
       member.shift = shift.trim().slice(0, 50);
     }
+
+    // Sync linked player account & password if provided
+    let linkedPlayer =
+      state.players.find((p) => p.email.toLowerCase() === prevEmail) ||
+      state.players.find((p) => p.email.toLowerCase() === member.email.toLowerCase());
+    if (linkedPlayer) {
+      linkedPlayer.name = member.name;
+      linkedPlayer.email = member.email;
+      linkedPlayer.role = member.role;
+      linkedPlayer.tenantId = member.tenantId;
+      if (rawPassword) {
+        linkedPlayer.passwordHash = hashPassword(rawPassword);
+      }
+    } else if (rawPassword) {
+      linkedPlayer = {
+        id: generateId('p'),
+        googleId: `local-${crypto.randomUUID().slice(0, 12)}`,
+        email: member.email,
+        name: member.name,
+        phoneWa: '',
+        avatarUrl: '',
+        role: member.role,
+        tenantId: member.tenantId,
+        passwordHash: hashPassword(rawPassword),
+        createdAt: new Date().toISOString(),
+      };
+      state.players.push(linkedPlayer);
+    }
+
     addAudit(
       member.tenantId,
       'Owner GOR',
       'owner',
       'UPDATE_STAFF',
-      `Perbarui data staf ${member.name} (${member.role.toUpperCase()} · ${member.email} · ${member.shift})`
+      `Perbarui data staf ${member.name} (${member.role.toUpperCase()} · ${member.email} · ${member.shift})${rawPassword ? ' + reset password' : ''}`
     );
     await dbEngine.commit();
-    res.json({ staff: member });
+    res.json({ staff: member, passwordUpdated: Boolean(rawPassword) });
   });
 
   app.delete('/api/tenants/:tenantId/staff/:staffId', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {

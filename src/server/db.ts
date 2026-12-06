@@ -1003,6 +1003,9 @@ class NeonDatabaseEngine {
   private state: AppDataState = createSeedState();
   private initialized = false;
   private initPromise: Promise<void> | null = null;
+  private relationalSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private relationalSyncInFlight = false;
+  private relationalSyncPending = false;
   public storageMode: 'neon_postgres' | 'memory_fallback' = 'memory_fallback';
 
   constructor() {
@@ -1334,11 +1337,10 @@ class NeonDatabaseEngine {
           shifts: Array.isArray(loaded.shifts) ? loaded.shifts : [],
           stockMovements: Array.isArray(loaded.stockMovements) ? loaded.stockMovements : [],
         };
-        // Backfill & sync all normalized PRD relational tables on startup
-        await this.persistToNeon();
       } else {
         this.state = createSeedState();
-        await this.persistToNeon();
+        await this.persistSnapshotToNeon();
+        this.scheduleRelationalSync();
       }
 
       this.storageMode = 'neon_postgres';
@@ -1356,21 +1358,55 @@ class NeonDatabaseEngine {
 
   public async commit(): Promise<void> {
     if (this.storageMode === 'neon_postgres' && this.pool) {
-      await this.persistToNeon();
+      // Fast, durable 1-query JSONB snapshot commit (~200ms) so booking & login never stall
+      await this.persistSnapshotToNeon();
+      // Sync normalized relational tables asynchronously in the background
+      this.scheduleRelationalSync();
     }
   }
 
-  private async persistToNeon(): Promise<void> {
+  private async persistSnapshotToNeon(): Promise<void> {
+    if (!this.pool) return;
+    await this.pool.query(
+      `INSERT INTO app_state_store (key, state_json, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = NOW()`,
+      ['primary', JSON.stringify(this.state)]
+    );
+  }
+
+  private scheduleRelationalSync(): void {
+    if (this.storageMode !== 'neon_postgres' || !this.pool) return;
+    if (this.relationalSyncTimer) {
+      clearTimeout(this.relationalSyncTimer);
+    }
+    this.relationalSyncTimer = setTimeout(() => {
+      this.relationalSyncTimer = null;
+      void this.runRelationalSyncQueue();
+    }, 600);
+  }
+
+  private async runRelationalSyncQueue(): Promise<void> {
+    if (this.relationalSyncInFlight) {
+      this.relationalSyncPending = true;
+      return;
+    }
+    this.relationalSyncInFlight = true;
+    try {
+      do {
+        this.relationalSyncPending = false;
+        await this.persistRelationalTablesToNeon();
+      } while (this.relationalSyncPending);
+    } finally {
+      this.relationalSyncInFlight = false;
+    }
+  }
+
+  private async persistRelationalTablesToNeon(): Promise<void> {
     if (!this.pool) return;
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
-        `INSERT INTO app_state_store (key, state_json, updated_at)
-         VALUES ($1, $2::jsonb, NOW())
-         ON CONFLICT (key) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = NOW()`,
-        ['primary', JSON.stringify(this.state)]
-      );
 
       // Keep ALL normalized PRD relational tables synced for direct SQL queries on Neon
       for (const plan of this.state.plans) {

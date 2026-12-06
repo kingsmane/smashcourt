@@ -3,10 +3,15 @@ import {
   AlertTriangle,
   BarChart3,
   Building2,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
+  Loader2,
   MonitorPlay,
   Plus,
   QrCode,
@@ -89,8 +94,12 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       setConfirmState(null);
     }
   };
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [limitAlert, setLimitAlert] = useState<string | null>(null);
+  const [savingAction, setSavingAction] = useState<string | null>(null);
 
   // Forms
   const [newCourtName, setNewCourtName] = useState('');
@@ -161,12 +170,51 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     email: '',
     role: 'cashier' as 'owner' | 'cashier',
     shift: 'Shift Sore (15:00–23:00)',
+    password: '',
   });
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [staffSaving, setStaffSaving] = useState(false);
+  const [showStaffPassword, setShowStaffPassword] = useState(false);
+  const [staffPasswordCopied, setStaffPasswordCopied] = useState(false);
+  const [staffAlert, setStaffAlert] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
-  const flash = (msg: string) => {
-    setMessage(msg);
-    setTimeout(() => setMessage(null), 4000);
+  const generateAutoPassword = () => {
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghjkmnpqrstuvwxyz';
+    const digits = '23456789';
+    const symbols = '@#$!';
+    const all = upper + lower + digits;
+    let pw =
+      upper[Math.floor(Math.random() * upper.length)] +
+      lower[Math.floor(Math.random() * lower.length)] +
+      digits[Math.floor(Math.random() * digits.length)] +
+      symbols[Math.floor(Math.random() * symbols.length)];
+    for (let i = 0; i < 6; i++) {
+      pw += all[Math.floor(Math.random() * all.length)];
+    }
+    setStaffForm((prev) => ({ ...prev, password: pw }));
+    setShowStaffPassword(true);
+    setStaffPasswordCopied(false);
+  };
+
+  const handleCopyStaffPassword = () => {
+    if (!staffForm.password) return;
+    navigator.clipboard?.writeText(staffForm.password).catch(() => {});
+    setStaffPasswordCopied(true);
+    setTimeout(() => setStaffPasswordCopied(false), 2000);
+  };
+
+  const flash = (msg: string, type: 'success' | 'error' = 'success') => {
+    setMessage({ type, text: msg });
+    setTimeout(() => setMessage((prev) => (prev?.text === msg ? null : prev)), 5000);
+  };
+
+  const flashError = (err: unknown, fallback = 'Terjadi kesalahan saat memproses data.') => {
+    const msg = err instanceof Error && err.message ? err.message : fallback;
+    flash(msg, 'error');
   };
 
   const isSuperAdminOrDemo = !currentUser || currentUser.role === 'super_admin';
@@ -242,37 +290,52 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       confirmLabel: status === 'active' ? 'Ya, Aktifkan' : 'Ya, Set Perbaikan',
       variant: status === 'maintenance' ? 'danger' : 'primary',
       onConfirm: async () => {
-        await api.updateCourt(workspace.tenant.id, courtId, { status });
-        await loadAll();
-        flash(
-          status === 'active'
-            ? 'Lapangan diaktifkan kembali.'
-            : 'Status lapangan diubah ke Perbaikan.'
-        );
+        try {
+          await api.updateCourt(workspace.tenant.id, courtId, { status });
+          await loadAll();
+          flash(
+            status === 'active'
+              ? 'Lapangan diaktifkan kembali.'
+              : 'Status lapangan diubah ke Perbaikan.'
+          );
+        } catch (err) {
+          flashError(err, 'Gagal mengubah status lapangan.');
+        }
       },
     });
   };
 
-  const handleAddCourt = async (e: React.FormEvent) => {
+  const handleAddCourt = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
+    if (!workspace || savingAction) return;
+    const courtLabel = newCourtName.trim() || `Lapangan ${workspace.courts.length + 1}`;
     setLimitAlert(null);
-    try {
-      await api.addCourt(workspace.tenant.id, {
-        name: newCourtName || `Lapangan ${workspace.courts.length + 1}`,
-        floorType: newCourtFloor,
-      });
-      setNewCourtName('');
-      await loadAll();
-      flash('Lapangan baru ditambahkan lengkap dengan token perangkat TV Screen.');
-    } catch (err) {
-      const eObj = err as Error & { upgradeRequired?: boolean };
-      if (eObj.upgradeRequired) {
-        setLimitAlert(eObj.message);
-      } else {
-        flash(eObj.message);
-      }
-    }
+    askConfirm({
+      title: 'Tambah Lapangan Baru',
+      message: `Tambahkan "${courtLabel}" (${floorTypeLabel(newCourtFloor)}) ke ${workspace.tenant.name}?`,
+      confirmLabel: 'Ya, Tambah Lapangan',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('add_court');
+        try {
+          await api.addCourt(workspace.tenant.id, {
+            name: courtLabel,
+            floorType: newCourtFloor,
+          });
+          setNewCourtName('');
+          await loadAll();
+          flash('Lapangan baru ditambahkan lengkap dengan token perangkat TV Screen.');
+        } catch (err) {
+          const eObj = err as Error & { upgradeRequired?: boolean };
+          if (eObj.upgradeRequired) {
+            setLimitAlert(eObj.message);
+          }
+          flashError(err, 'Gagal menambahkan lapangan.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
   const handleUpgrade = (planId: 'starter' | 'growth' | 'pro') => {
@@ -283,82 +346,147 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       confirmLabel: 'Ya, Ubah Paket',
       variant: 'primary',
       onConfirm: async () => {
-        await api.upgradePlan(workspace.tenant.id, planId);
-        setLimitAlert(null);
-        await loadAll();
-        flash(`Paket langganan berhasil diperbarui ke ${planId.toUpperCase()} secara mandiri.`);
+        try {
+          await api.upgradePlan(workspace.tenant.id, planId);
+          setLimitAlert(null);
+          await loadAll();
+          flash(`Paket langganan berhasil diperbarui ke ${planId.toUpperCase()} secara mandiri.`);
+        } catch (err) {
+          flashError(err, 'Gagal memperbarui paket langganan.');
+        }
       },
     });
   };
 
-  const handleSaveBank = async (e: React.FormEvent) => {
+  const handleSaveBank = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
-    await api.updatePaymentSettings(workspace.tenant.id, bankForm);
-    await loadAll();
-    flash('Rekening bank & QRIS Statis GOR berhasil disimpan.');
+    if (!workspace || savingAction) return;
+    askConfirm({
+      title: 'Simpan Rekening Bank & QRIS',
+      message: `Simpan perubahan rekening ${bankForm.bankName} (${bankForm.accountNumber} a.n. ${bankForm.accountHolder})?`,
+      confirmLabel: 'Ya, Simpan Rekening',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('save_bank');
+        try {
+          await api.updatePaymentSettings(workspace.tenant.id, bankForm);
+          await loadAll();
+          flash('Rekening bank & QRIS Statis GOR berhasil disimpan.');
+        } catch (err) {
+          flashError(err, 'Gagal menyimpan rekening bank.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
-  const handleSubmitKyc = async () => {
-    if (!workspace) return;
-    await api.updatePaymentSettings(workspace.tenant.id, { submitKyc: true });
-    await loadAll();
-    flash('Dokumen KYC Sub-Account QRIS Dinamis diajukan ke Super Admin Platform.');
+  const handleSubmitKyc = () => {
+    if (!workspace || savingAction) return;
+    askConfirm({
+      title: 'Ajukan Verifikasi KYC QRIS Dinamis',
+      message: 'Ajukan dokumen KYC Sub-Account QRIS Dinamis (Mode B) untuk ditinjau oleh Super Admin?',
+      confirmLabel: 'Ya, Ajukan KYC',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('submit_kyc');
+        try {
+          await api.updatePaymentSettings(workspace.tenant.id, { submitKyc: true });
+          await loadAll();
+          flash('Dokumen KYC Sub-Account QRIS Dinamis diajukan ke Super Admin Platform.');
+        } catch (err) {
+          flashError(err, 'Gagal mengajukan KYC.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
-  const handlePayout = async (e: React.FormEvent) => {
+  const handlePayout = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
-    try {
-      await api.requestPayout(workspace.tenant.id, payoutAmount);
-      await loadAll();
-      flash(`Pencairan saldo ${formatRp(payoutAmount)} diproses ke rekening GOR.`);
-    } catch (err) {
-      flash(err instanceof Error ? err.message : 'Gagal menarik saldo.');
-    }
+    if (!workspace || savingAction) return;
+    askConfirm({
+      title: 'Konfirmasi Tarik Saldo (Payout)',
+      message: `Proses pencairan saldo sebesar ${formatRp(payoutAmount)} ke rekening GOR?`,
+      confirmLabel: 'Ya, Tarik Saldo',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('payout');
+        try {
+          await api.requestPayout(workspace.tenant.id, payoutAmount);
+          await loadAll();
+          flash(`Pencairan saldo ${formatRp(payoutAmount)} diproses ke rekening GOR.`);
+        } catch (err) {
+          flashError(err, 'Gagal menarik saldo.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
-  const handleCreateAd = async (e: React.FormEvent) => {
+  const handleCreateAd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
+    if (!workspace || savingAction) return;
     setLimitAlert(null);
-    try {
-      await api.createAd(workspace.tenant.id, adForm);
-      setAdForm({
-        partnerName: '',
-        headline: '',
-        subtext: '',
-        mediaUrl: '/src/assets/images/ad_banner_shuttle_1796457434148.jpg',
-      });
-      await loadAll();
-      flash('Materi iklan mitra aktif diputar pada jeda Layar TV lapangan.');
-    } catch (err) {
-      const eObj = err as Error & { upgradeRequired?: boolean };
-      if (eObj.upgradeRequired) {
-        setLimitAlert(eObj.message);
-      } else {
-        flash(eObj.message);
-      }
-    }
+    askConfirm({
+      title: 'Simpan Materi Iklan TV',
+      message: `Tambahkan iklan mitra "${adForm.partnerName || adForm.headline}" ke rotasi Layar TV lapangan?`,
+      confirmLabel: 'Ya, Simpan Iklan',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('create_ad');
+        try {
+          await api.createAd(workspace.tenant.id, adForm);
+          setAdForm({
+            partnerName: '',
+            headline: '',
+            subtext: '',
+            mediaUrl: '/src/assets/images/ad_banner_shuttle_1796457434148.jpg',
+          });
+          await loadAll();
+          flash('Materi iklan mitra aktif diputar pada jeda Layar TV lapangan.');
+        } catch (err) {
+          const eObj = err as Error & { upgradeRequired?: boolean };
+          if (eObj.upgradeRequired) {
+            setLimitAlert(eObj.message);
+          }
+          flashError(err, 'Gagal menambahkan materi iklan.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
-  const handleCreateVoucher = async (e: React.FormEvent) => {
+  const handleCreateVoucher = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
+    if (!workspace || savingAction) return;
     setLimitAlert(null);
-    try {
-      await api.createVoucher(workspace.tenant.id, voucherForm);
-      setVoucherForm({ ...voucherForm, code: '', title: '' });
-      await loadAll();
-      flash('Voucher diskon baru aktif untuk akun pemain Gmail.');
-    } catch (err) {
-      const eObj = err as Error & { upgradeRequired?: boolean };
-      if (eObj.upgradeRequired) {
-        setLimitAlert(eObj.message);
-      } else {
-        flash(eObj.message);
-      }
-    }
+    askConfirm({
+      title: 'Buat Voucher Diskon Baru',
+      message: `Aktifkan kode voucher "${voucherForm.code.toUpperCase()}" (${voucherForm.title})?`,
+      confirmLabel: 'Ya, Buat Voucher',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('create_voucher');
+        try {
+          await api.createVoucher(workspace.tenant.id, voucherForm);
+          setVoucherForm({ ...voucherForm, code: '', title: '' });
+          await loadAll();
+          flash('Voucher diskon baru aktif untuk akun pemain.');
+        } catch (err) {
+          const eObj = err as Error & { upgradeRequired?: boolean };
+          if (eObj.upgradeRequired) {
+            setLimitAlert(eObj.message);
+          }
+          flashError(err, 'Gagal membuat voucher.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
   const handleVerifyKyc = (tenantId: string, approve: boolean) => {
@@ -370,18 +498,22 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       confirmLabel: approve ? 'Ya, Setujui KYC' : 'Ya, Tolak KYC',
       variant: approve ? 'primary' : 'danger',
       onConfirm: async () => {
-        await api.verifyTenantKyc(tenantId, approve);
-        await loadAll();
-        flash(
-          approve
-            ? 'KYC Sub-Account QRIS Dinamis disetujui.'
-            : 'Pengajuan KYC ditolak.'
-        );
+        try {
+          await api.verifyTenantKyc(tenantId, approve);
+          await loadAll();
+          flash(
+            approve
+              ? 'KYC Sub-Account QRIS Dinamis disetujui.'
+              : 'Pengajuan KYC ditolak.'
+          );
+        } catch (err) {
+          flashError(err, 'Gagal memproses verifikasi KYC.');
+        }
       },
     });
   };
 
-  const handleSaTenantUpdate = async (
+  const handleSaTenantUpdate = (
     tenantId: string,
     payload: {
       isActive?: boolean;
@@ -390,13 +522,24 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
     },
     successMsg: string
   ) => {
-    try {
-      await api.superAdminUpdateTenant(tenantId, payload);
-      await loadAll();
-      flash(successMsg);
-    } catch (err) {
-      flash((err as Error).message);
-    }
+    const isSuspend = payload.isActive === false;
+    askConfirm({
+      title: isSuspend ? 'Konfirmasi Suspend Tenant GOR' : 'Konfirmasi Pembaruan Tenant GOR',
+      message: isSuspend
+        ? 'Tenant GOR ini akan dinonaktifkan sementara dan tidak tampil di direktori publik. Lanjutkan?'
+        : `Terapkan perubahan status/paket untuk tenant ini? (${successMsg})`,
+      confirmLabel: isSuspend ? 'Ya, Suspend' : 'Ya, Simpan Perubahan',
+      variant: isSuspend ? 'danger' : 'primary',
+      onConfirm: async () => {
+        try {
+          await api.superAdminUpdateTenant(tenantId, payload);
+          await loadAll();
+          flash(successMsg);
+        } catch (err) {
+          flashError(err, 'Gagal memperbarui data tenant.');
+        }
+      },
+    });
   };
 
   const handleSaUserRoleChange = (
@@ -415,36 +558,48 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
           await loadAll();
           flash(`Role user berhasil diperbarui menjadi ${role.toUpperCase()}.`);
         } catch (err) {
-          flash((err as Error).message);
+          flashError(err, 'Gagal mengubah peran user.');
         }
       },
     });
   };
 
-  const handleSaCreateUser = async (e: React.FormEvent) => {
+  const handleSaCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await api.superAdminCreateUser({
-        ...saNewUserForm,
-        tenantId:
-          saNewUserForm.role === 'owner' || saNewUserForm.role === 'cashier'
-            ? saNewUserForm.tenantId || superOverview?.tenantSummaries[0]?.tenant.id || null
-            : null,
-      });
-      setSaNewUserForm({
-        name: '',
-        email: '',
-        phoneWa: '',
-        password: '',
-        role: 'cashier',
-        tenantId: '',
-      });
-      setSaAddUserOpen(false);
-      await loadAll();
-      flash('User baru berhasil ditambahkan oleh Super Admin.');
-    } catch (err) {
-      flash((err as Error).message);
-    }
+    if (savingAction) return;
+    askConfirm({
+      title: 'Tambah User Baru (Super Admin)',
+      message: `Buat akun baru "${saNewUserForm.name}" (${saNewUserForm.email}) dengan peran ${saNewUserForm.role.toUpperCase()}?`,
+      confirmLabel: 'Ya, Tambah User',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('sa_create_user');
+        try {
+          await api.superAdminCreateUser({
+            ...saNewUserForm,
+            tenantId:
+              saNewUserForm.role === 'owner' || saNewUserForm.role === 'cashier'
+                ? saNewUserForm.tenantId || superOverview?.tenantSummaries[0]?.tenant.id || null
+                : null,
+          });
+          setSaNewUserForm({
+            name: '',
+            email: '',
+            phoneWa: '',
+            password: '',
+            role: 'cashier',
+            tenantId: '',
+          });
+          setSaAddUserOpen(false);
+          await loadAll();
+          flash('User baru berhasil ditambahkan oleh Super Admin.');
+        } catch (err) {
+          flashError(err, 'Gagal menambahkan user baru.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
   const handleSaDeleteUser = (userId: string, userName: string) => {
@@ -459,46 +614,65 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
           await loadAll();
           flash(`User ${userName} berhasil dihapus.`);
         } catch (err) {
-          flash((err as Error).message);
+          flashError(err, 'Gagal menghapus user.');
         }
       },
     });
   };
 
-  const handleSaPayoutStatus = async (
+  const handleSaPayoutStatus = (
     payoutId: string,
     status: 'processing' | 'completed'
   ) => {
-    try {
-      await api.superAdminUpdatePayoutStatus(payoutId, status);
-      await loadAll();
-      flash(`Status payout diperbarui menjadi ${status.toUpperCase()}.`);
-    } catch (err) {
-      flash((err as Error).message);
-    }
+    askConfirm({
+      title: 'Konfirmasi Status Payout',
+      message: `Ubah status pencairan dana (payout) ini menjadi ${status.toUpperCase()}?`,
+      confirmLabel: 'Ya, Perbarui Status',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await api.superAdminUpdatePayoutStatus(payoutId, status);
+          await loadAll();
+          flash(`Status payout diperbarui menjadi ${status.toUpperCase()}.`);
+        } catch (err) {
+          flashError(err, 'Gagal memperbarui status payout.');
+        }
+      },
+    });
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
-    try {
-      await api.updateTenantProfile(workspace.tenant.id, {
-        ...profileForm,
-        openHour: Number(profileForm.openHour),
-        closeHour: Number(profileForm.closeHour),
-        latitude: Number(profileForm.latitude),
-        longitude: Number(profileForm.longitude),
-      });
-      await loadAll();
-      flash('Profil GOR & koordinat GPS berhasil diperbarui.');
-    } catch (err) {
-      flash((err as Error).message);
-    }
+    if (!workspace || savingAction) return;
+    askConfirm({
+      title: 'Simpan Profil & Koordinat GPS',
+      message: `Simpan perubahan profil GOR "${profileForm.name}" (${profileForm.city}) dan koordinat GPS?`,
+      confirmLabel: 'Ya, Simpan Profil',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('save_profile');
+        try {
+          await api.updateTenantProfile(workspace.tenant.id, {
+            ...profileForm,
+            openHour: Number(profileForm.openHour),
+            closeHour: Number(profileForm.closeHour),
+            latitude: Number(profileForm.latitude),
+            longitude: Number(profileForm.longitude),
+          });
+          await loadAll();
+          flash('Profil GOR & koordinat GPS berhasil diperbarui.');
+        } catch (err) {
+          flashError(err, 'Gagal menyimpan profil GOR.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
   const handleDetectGorGps = () => {
     if (!navigator.geolocation) {
-      flash('Browser tidak mendukung GPS.');
+      flash('Browser tidak mendukung GPS.', 'error');
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -510,25 +684,38 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         }));
         flash('Koordinat GPS diambil dari browser. Klik Simpan Profil untuk menerapkan.');
       },
-      () => flash('Izin GPS ditolak. Masukkan latitude/longitude secara manual.')
+      () => flash('Izin GPS ditolak. Masukkan latitude/longitude secara manual.', 'error')
     );
   };
 
-  const handleAddPricingRule = async (e: React.FormEvent) => {
+  const handleAddPricingRule = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
-    try {
-      await api.addPricingRule(workspace.tenant.id, {
-        ...pricingForm,
-        startHour: Number(pricingForm.startHour),
-        endHour: Number(pricingForm.endHour),
-        hourlyRate: Number(pricingForm.hourlyRate),
-      });
-      await loadAll();
-      flash('Aturan tarif dinamis baru ditambahkan.');
-    } catch (err) {
-      flash((err as Error).message);
-    }
+    if (!workspace || savingAction) return;
+    askConfirm({
+      title: 'Tambah Aturan Tarif Dinamis',
+      message: `Tambahkan tarif ${formatRp(pricingForm.hourlyRate)}/jam untuk ${floorTypeLabel(
+        pricingForm.floorType
+      )} (${pricingForm.dayType} ${pricingForm.startHour}:00–${pricingForm.endHour}:00)?`,
+      confirmLabel: 'Ya, Tambah Tarif',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('add_pricing');
+        try {
+          await api.addPricingRule(workspace.tenant.id, {
+            ...pricingForm,
+            startHour: Number(pricingForm.startHour),
+            endHour: Number(pricingForm.endHour),
+            hourlyRate: Number(pricingForm.hourlyRate),
+          });
+          await loadAll();
+          flash('Aturan tarif dinamis baru ditambahkan.');
+        } catch (err) {
+          flashError(err, 'Gagal menambahkan aturan tarif.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
   const handleDeletePricingRule = (ruleId: string) => {
@@ -539,16 +726,20 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       confirmLabel: 'Ya, Hapus Tarif',
       variant: 'danger',
       onConfirm: async () => {
-        await api.deletePricingRule(workspace.tenant.id, ruleId);
-        await loadAll();
-        flash('Aturan tarif dihapus.');
+        try {
+          await api.deletePricingRule(workspace.tenant.id, ruleId);
+          await loadAll();
+          flash('Aturan tarif dihapus.');
+        } catch (err) {
+          flashError(err, 'Gagal menghapus aturan tarif.');
+        }
       },
     });
   };
 
-  const handleAddPosItem = async (e: React.FormEvent) => {
+  const handleAddPosItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
+    if (!workspace || savingAction) return;
     if (editingPosId) {
       askConfirm({
         title: 'Simpan Perubahan Produk',
@@ -558,6 +749,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
         confirmLabel: 'Ya, Simpan',
         variant: 'primary',
         onConfirm: async () => {
+          setSavingAction('save_pos');
           try {
             await api.updatePosItem(workspace.tenant.id, editingPosId, {
               name: posForm.name,
@@ -579,25 +771,40 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
             await loadAll();
             flash('Produk kantin berhasil diperbarui.');
           } catch (err) {
-            flash((err as Error).message);
+            flashError(err, 'Gagal memperbarui produk kantin.');
+          } finally {
+            setSavingAction(null);
           }
         },
       });
       return;
     }
-    try {
-      await api.addPosItem(workspace.tenant.id, {
-        ...posForm,
-        buyPrice: Number(posForm.buyPrice) || 0,
-        price: Number(posForm.price),
-        stock: Number(posForm.stock),
-      });
-      setPosForm((prev) => ({ ...prev, name: '' }));
-      await loadAll();
-      flash('Produk kantin baru ditambahkan ke master POS.');
-    } catch (err) {
-      flash((err as Error).message);
-    }
+    askConfirm({
+      title: 'Tambah Produk Kantin Baru',
+      message: `Tambahkan produk "${posForm.name}" (Beli ${formatRp(
+        posForm.buyPrice
+      )} · Jual ${formatRp(posForm.price)} · Stok ${posForm.stock} ${posForm.unit}) ke master POS?`,
+      confirmLabel: 'Ya, Tambah Produk',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingAction('save_pos');
+        try {
+          await api.addPosItem(workspace.tenant.id, {
+            ...posForm,
+            buyPrice: Number(posForm.buyPrice) || 0,
+            price: Number(posForm.price),
+            stock: Number(posForm.stock),
+          });
+          setPosForm((prev) => ({ ...prev, name: '' }));
+          await loadAll();
+          flash('Produk kantin baru ditambahkan ke master POS.');
+        } catch (err) {
+          flashError(err, 'Gagal menambahkan produk kantin.');
+        } finally {
+          setSavingAction(null);
+        }
+      },
+    });
   };
 
   const handleRestockPosItem = (itemId: string, addStock: number) => {
@@ -608,9 +815,13 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       confirmLabel: `Ya, Tambah +${addStock}`,
       variant: 'primary',
       onConfirm: async () => {
-        await api.updatePosItem(workspace.tenant.id, itemId, { addStock });
-        await loadAll();
-        flash(`Stok kantin ditambah +${addStock} & tercatat di kartu stok.`);
+        try {
+          await api.updatePosItem(workspace.tenant.id, itemId, { addStock });
+          await loadAll();
+          flash(`Stok kantin ditambah +${addStock} & tercatat di kartu stok.`);
+        } catch (err) {
+          flashError(err, 'Gagal menambah stok produk.');
+        }
       },
     });
   };
@@ -623,30 +834,50 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       confirmLabel: 'Ya, Hapus Produk',
       variant: 'danger',
       onConfirm: async () => {
-        await api.deletePosItem(workspace.tenant.id, itemId);
-        await loadAll();
-        flash('Produk kantin berhasil dihapus.');
+        try {
+          await api.deletePosItem(workspace.tenant.id, itemId);
+          await loadAll();
+          flash('Produk kantin berhasil dihapus.');
+        } catch (err) {
+          flashError(err, 'Gagal menghapus produk kantin.');
+        }
       },
     });
   };
 
-  const handleAddStaff = async (e: React.FormEvent) => {
+  const handleAddStaff = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workspace) return;
+    if (!workspace || staffSaving) return;
     setLimitAlert(null);
+    setStaffAlert(null);
+
+    const trimmedPassword = staffForm.password.trim();
+    if (trimmedPassword && trimmedPassword.length < 6) {
+      setStaffAlert({
+        type: 'error',
+        message: 'Password minimal 6 karakter (atau kosongkan jika tidak ingin mengatur password).',
+      });
+      return;
+    }
+
     if (editingStaffId) {
       askConfirm({
         title: 'Simpan Perubahan Staf',
-        message: `Perbarui data staf "${staffForm.name}" (${staffForm.email} · ${staffForm.shift})?`,
+        message: `Perbarui data staf "${staffForm.name}" (${staffForm.email} · ${staffForm.shift})${
+          trimmedPassword ? ' beserta password barunya' : ''
+        }?`,
         confirmLabel: 'Ya, Simpan',
         variant: 'primary',
         onConfirm: async () => {
+          setStaffSaving(true);
+          setStaffAlert(null);
           try {
             await api.updateStaffMember(workspace.tenant.id, editingStaffId, {
               name: staffForm.name,
               email: staffForm.email,
               role: staffForm.role,
               shift: staffForm.shift,
+              ...(trimmedPassword ? { password: trimmedPassword } : {}),
             });
             setEditingStaffId(null);
             setStaffForm({
@@ -654,29 +885,66 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
               email: '',
               role: 'cashier',
               shift: 'Shift Sore (15:00–23:00)',
+              password: '',
             });
+            setShowStaffPassword(false);
             await loadAll();
-            flash('Data staf/kasir berhasil diperbarui.');
+            const msg = trimmedPassword
+              ? 'Data staf/kasir dan password baru berhasil disimpan.'
+              : 'Data staf/kasir berhasil diperbarui.';
+            setStaffAlert({ type: 'success', message: msg });
+            flash(msg);
           } catch (err) {
-            flash((err as Error).message);
+            const errMsg = (err as Error).message || 'Gagal memperbarui data staf.';
+            setStaffAlert({ type: 'error', message: errMsg });
+            flash(errMsg, 'error');
+          } finally {
+            setStaffSaving(false);
           }
         },
       });
       return;
     }
-    try {
-      await api.addStaffMember(workspace.tenant.id, staffForm);
-      setStaffForm((prev) => ({ ...prev, name: '', email: '' }));
-      await loadAll();
-      flash('Akun staf/kasir berhasil ditambahkan.');
-    } catch (err) {
-      const eObj = err as Error & { upgradeRequired?: boolean };
-      if (eObj.upgradeRequired) {
-        setLimitAlert(eObj.message);
-      } else {
-        flash(eObj.message);
-      }
-    }
+
+    askConfirm({
+      title: 'Tambah Akun Staf / Kasir',
+      message: `Tambahkan akun ${staffForm.role.toUpperCase()} "${staffForm.name}" (${staffForm.email})${
+        trimmedPassword ? ' dengan password login manual' : ''
+      }?`,
+      confirmLabel: 'Ya, Tambah Staf',
+      variant: 'primary',
+      onConfirm: async () => {
+        setStaffSaving(true);
+        setStaffAlert(null);
+        try {
+          await api.addStaffMember(workspace.tenant.id, {
+            name: staffForm.name,
+            email: staffForm.email,
+            role: staffForm.role,
+            shift: staffForm.shift,
+            ...(trimmedPassword ? { password: trimmedPassword } : {}),
+          });
+          setStaffForm((prev) => ({ ...prev, name: '', email: '', password: '' }));
+          setShowStaffPassword(false);
+          await loadAll();
+          const msg = trimmedPassword
+            ? 'Akun staf/kasir beserta password berhasil ditambahkan.'
+            : 'Akun staf/kasir berhasil ditambahkan.';
+          setStaffAlert({ type: 'success', message: msg });
+          flash(msg);
+        } catch (err) {
+          const eObj = err as Error & { upgradeRequired?: boolean };
+          const errMsg = eObj.message || 'Gagal menambahkan akun staf.';
+          if (eObj.upgradeRequired) {
+            setLimitAlert(errMsg);
+          }
+          setStaffAlert({ type: 'error', message: errMsg });
+          flash(errMsg, 'error');
+        } finally {
+          setStaffSaving(false);
+        }
+      },
+    });
   };
 
   const handleRemoveStaff = (staffId: string) => {
@@ -687,9 +955,13 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
       confirmLabel: 'Ya, Nonaktifkan',
       variant: 'danger',
       onConfirm: async () => {
-        await api.removeStaffMember(workspace.tenant.id, staffId);
-        await loadAll();
-        flash('Akun staf dinonaktifkan.');
+        try {
+          await api.removeStaffMember(workspace.tenant.id, staffId);
+          await loadAll();
+          flash('Akun staf dinonaktifkan.');
+        } catch (err) {
+          flashError(err, 'Gagal menonaktifkan akun staf.');
+        }
       },
     });
   };
@@ -969,8 +1241,29 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
           </div>
 
           {message && (
-            <div className="mt-4 border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-950 shadow-xs">
-              {message}
+            <div
+              role="alert"
+              className={`mt-4 flex items-center justify-between gap-3 border-l-4 px-4 py-3 text-sm font-semibold shadow-xs ${
+                message.type === 'success'
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                  : 'border-red-600 bg-red-50 text-red-950'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {message.type === 'success' ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" />
+                )}
+                <span>{message.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMessage(null)}
+                className="text-xs font-bold opacity-70 hover:opacity-100"
+              >
+                Tutup
+              </button>
             </div>
           )}
 
@@ -1652,11 +1945,14 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setEditingStaffId(s.id);
+                                  setStaffAlert(null);
+                                  setShowStaffPassword(false);
                                   setStaffForm({
                                     name: s.name,
                                     email: s.email,
                                     role: s.role,
                                     shift: s.shift,
+                                    password: '',
                                   });
                                 }}
                                 className="border border-[#212120]/25 bg-white px-2.5 py-1 font-bold text-[#212120] hover:bg-[#EFF0EC]"
@@ -1691,31 +1987,55 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                 {editingStaffId && (
                   <button
                     type="button"
+                    disabled={staffSaving}
                     onClick={() => {
                       setEditingStaffId(null);
+                      setStaffAlert(null);
+                      setShowStaffPassword(false);
                       setStaffForm({
                         name: '',
                         email: '',
                         role: 'cashier',
                         shift: 'Shift Sore (15:00–23:00)',
+                        password: '',
                       });
                     }}
-                    className="text-xs font-semibold text-red-700 hover:underline"
+                    className="text-xs font-semibold text-red-700 hover:underline disabled:opacity-50"
                   >
                     Batal Edit
                   </button>
                 )}
               </div>
+
+              {staffAlert && (
+                <div
+                  role="alert"
+                  className={`mt-3 flex items-start gap-2 border-l-4 px-3 py-2.5 text-xs font-semibold ${
+                    staffAlert.type === 'success'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                      : 'border-red-600 bg-red-50 text-red-900'
+                  }`}
+                >
+                  {staffAlert.type === 'success' ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+                  )}
+                  <span className="flex-1">{staffAlert.message}</span>
+                </div>
+              )}
+
               <form onSubmit={handleAddStaff} className="mt-4 space-y-3 text-sm">
                 <div>
                   <label className="text-xs font-bold text-[#212120]">Nama Kasir</label>
                   <input
                     type="text"
                     required
+                    disabled={staffSaving}
                     placeholder="Contoh: Budi Kasir"
                     value={staffForm.name}
                     onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })}
-                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 disabled:bg-[#EFF0EC]"
                   />
                 </div>
                 <div>
@@ -1723,15 +2043,17 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                   <input
                     type="email"
                     required
+                    disabled={staffSaving}
                     placeholder="kasir.gor@gmail.com"
                     value={staffForm.email}
                     onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
-                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 disabled:bg-[#EFF0EC]"
                   />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-[#212120]">Hak Akses (Peran)</label>
                   <select
+                    disabled={staffSaving}
                     value={staffForm.role}
                     onChange={(e) =>
                       setStaffForm({
@@ -1739,7 +2061,7 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                         role: e.target.value as 'owner' | 'cashier',
                       })
                     }
-                    className="mt-1 w-full border border-[#212120]/25 bg-white px-3 py-2 text-sm"
+                    className="mt-1 w-full border border-[#212120]/25 bg-white px-3 py-2 text-sm disabled:bg-[#EFF0EC]"
                   >
                     <option value="cashier">Kasir Lapangan (Matriks, POS &amp; Shift)</option>
                     <option value="owner">Admin / Co-Owner GOR (Akses Penuh Dasbor)</option>
@@ -1749,16 +2071,93 @@ export const OwnerAdminConsole: React.FC<OwnerAdminConsoleProps> = ({
                   <label className="text-xs font-bold text-[#212120]">Jadwal Shift</label>
                   <input
                     type="text"
+                    disabled={staffSaving}
                     value={staffForm.shift}
                     onChange={(e) => setStaffForm({ ...staffForm, shift: e.target.value })}
-                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2"
+                    className="mt-1 w-full border border-[#212120]/25 px-3 py-2 disabled:bg-[#EFF0EC]"
                   />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#212120]">
+                      Password Login {editingStaffId ? '(Opsional)' : '(Manual / Auto)'}
+                    </label>
+                    <button
+                      type="button"
+                      disabled={staffSaving}
+                      onClick={generateAutoPassword}
+                      className="inline-flex items-center gap-1 border border-[#212120]/25 bg-[#EFF0EC] px-2 py-0.5 text-[11px] font-bold text-[#212120] hover:bg-[#E0FF4F] disabled:opacity-50"
+                    >
+                      <KeyRound className="h-3 w-3" />
+                      Auto Generate
+                    </button>
+                  </div>
+                  <div className="relative mt-1 flex items-center">
+                    <input
+                      type={showStaffPassword ? 'text' : 'password'}
+                      disabled={staffSaving}
+                      placeholder={
+                        editingStaffId
+                          ? 'Kosongkan jika tidak mengubah password'
+                          : 'Minimal 6 karakter atau klik Auto Generate'
+                      }
+                      value={staffForm.password}
+                      onChange={(e) => {
+                        setStaffForm({ ...staffForm, password: e.target.value });
+                        setStaffPasswordCopied(false);
+                      }}
+                      className="w-full border border-[#212120]/25 px-3 py-2 pr-16 font-mono text-sm disabled:bg-[#EFF0EC]"
+                    />
+                    <div className="absolute right-1.5 flex items-center gap-1">
+                      {staffForm.password && (
+                        <button
+                          type="button"
+                          onClick={handleCopyStaffPassword}
+                          title="Salin password"
+                          className="p-1 text-[#4F4F4E] hover:text-[#212120]"
+                        >
+                          {staffPasswordCopied ? (
+                            <Check className="h-4 w-4 text-emerald-700" />
+                          ) : (
+                            <Copy className="h-4 w-4" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowStaffPassword((v) => !v)}
+                        title={showStaffPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                        className="p-1 text-[#4F4F4E] hover:text-[#212120]"
+                      >
+                        {showStaffPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#4F4F4E]">
+                    {editingStaffId
+                      ? 'Isi atau klik Auto Generate jika ingin mereset password login manual staf ini.'
+                      : 'Staf dapat login dengan Gmail atau menggunakan Email + Password ini.'}
+                  </p>
                 </div>
                 <button
                   type="submit"
-                  className="w-full bg-[#212120] py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F]"
+                  disabled={staffSaving}
+                  className="flex w-full items-center justify-center gap-2 bg-[#212120] py-2.5 text-xs font-bold uppercase tracking-wider text-[#E0FF4F] transition-opacity hover:bg-[#00434A] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {editingStaffId ? 'Simpan Perubahan Staf' : '+ Tambah Kasir (Cek Hard Limit)'}
+                  {staffSaving ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {editingStaffId ? 'Menyimpan Perubahan...' : 'Menambahkan Staf...'}
+                    </>
+                  ) : editingStaffId ? (
+                    'Simpan Perubahan Staf'
+                  ) : (
+                    '+ Tambah Kasir (Cek Hard Limit)'
+                  )}
                 </button>
               </form>
             </div>

@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Award,
   CalendarCheck,
   CheckCircle2,
   Clock,
+  Loader2,
   Receipt,
   Sparkles,
   Ticket,
@@ -12,6 +14,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { api, formatHourRange, formatRp } from '../lib/api';
+import { ConfirmDialog, type ConfirmDialogState } from './ConfirmDialog';
 import type { Player } from '../types';
 
 interface PlayerPortalProps {
@@ -32,7 +35,24 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
   const [loading, setLoading] = useState(false);
   const [waEdit, setWaEdit] = useState('');
   const [savingWa, setSavingWa] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const askConfirm = (opts: Omit<ConfirmDialogState, 'open'>) => {
+    setConfirmState({ open: true, ...opts });
+  };
+
+  const runConfirm = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmBusy(false);
+      setConfirmState(null);
+    }
+  };
 
   const loadDashboard = async () => {
     if (!currentUser) return;
@@ -50,43 +70,75 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
     loadDashboard();
   }, [currentUser]);
 
-  const handleSaveWa = async (e: React.FormEvent) => {
+  const handleSaveWa = (e: React.FormEvent) => {
     e.preventDefault();
-    setSavingWa(true);
-    setNotice(null);
-    try {
-      const res = await api.updateProfile({ phoneWa: waEdit });
-      onUserUpdated(res.user);
-      await loadDashboard();
-      setNotice('Nomor WhatsApp diperbarui & transaksi walk-in yang cocok otomatis ditautkan.');
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Gagal memperbarui nomor WA.');
-    } finally {
-      setSavingWa(false);
-    }
+    if (savingWa) return;
+    askConfirm({
+      title: 'Simpan Nomor WhatsApp',
+      message: `Simpan nomor WhatsApp "${waEdit}" untuk profil akun Anda dan penautan otomatis riwayat walk-in?`,
+      confirmLabel: 'Ya, Simpan WA',
+      variant: 'primary',
+      onConfirm: async () => {
+        setSavingWa(true);
+        setNotice(null);
+        try {
+          const res = await api.updateProfile({ phoneWa: waEdit });
+          onUserUpdated(res.user);
+          await loadDashboard();
+          setNotice({
+            type: 'success',
+            text: 'Nomor WhatsApp diperbarui & transaksi walk-in yang cocok otomatis ditautkan.',
+          });
+        } catch (err) {
+          setNotice({
+            type: 'error',
+            text: err instanceof Error ? err.message : 'Gagal memperbarui nomor WA.',
+          });
+        } finally {
+          setSavingWa(false);
+        }
+      },
+    });
   };
 
   const handleProofFile = (bookingId: string, file: File | null) => {
     if (!file) return;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setNotice('Gunakan gambar PNG, JPG, atau WEBP untuk bukti transfer.');
+      setNotice({
+        type: 'error',
+        text: 'Gunakan gambar PNG, JPG, atau WEBP untuk bukti transfer.',
+      });
       return;
     }
     if (file.size > 1_500_000) {
-      setNotice('Ukuran file bukti bayar maksimal 1.5 MB.');
+      setNotice({ type: 'error', text: 'Ukuran file bukti bayar maksimal 1.5 MB.' });
       return;
     }
     const reader = new FileReader();
-    reader.onload = async () => {
+    reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : '';
       if (!result) return;
-      try {
-        await api.uploadProof(bookingId, result);
-        await loadDashboard();
-        setNotice('Bukti bayar berhasil diunggah. Menunggu konfirmasi kasir GOR.');
-      } catch (err) {
-        setNotice(err instanceof Error ? err.message : 'Gagal mengunggah bukti bayar.');
-      }
+      askConfirm({
+        title: 'Konfirmasi Unggah Bukti Transfer',
+        message: `Unggah file "${file.name}" sebagai bukti pembayaran untuk verifikasi kasir GOR?`,
+        confirmLabel: 'Ya, Unggah Bukti',
+        variant: 'primary',
+        onConfirm: async () => {
+          try {
+            await api.uploadProof(bookingId, result);
+            await loadDashboard();
+            setNotice({
+              type: 'success',
+              text: 'Bukti bayar berhasil diunggah. Menunggu konfirmasi kasir GOR.',
+            });
+          } catch (err) {
+            setNotice({
+              type: 'error',
+              text: err instanceof Error ? err.message : 'Gagal mengunggah bukti bayar.',
+            });
+          }
+        },
+      });
     };
     reader.readAsDataURL(file);
   };
@@ -239,16 +291,38 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
           <button
             type="submit"
             disabled={savingWa}
-            className="rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-none bg-[#212120] px-4 py-2 text-xs font-bold text-[#E0FF4F] disabled:opacity-50"
           >
+            {savingWa && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {savingWa ? 'Menyimpan...' : 'Simpan WA'}
           </button>
         </form>
       </div>
 
       {notice && (
-        <div className="mt-4 rounded-none border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
-          {notice}
+        <div
+          role="alert"
+          className={`mt-4 flex items-center justify-between gap-3 rounded-none border-l-4 px-4 py-3 text-sm font-semibold ${
+            notice.type === 'success'
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+              : 'border-red-600 bg-red-50 text-red-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {notice.type === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" />
+            )}
+            <span>{notice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-xs font-bold opacity-70 hover:opacity-100"
+          >
+            Tutup
+          </button>
         </div>
       )}
 
@@ -535,6 +609,12 @@ export const PlayerPortal: React.FC<PlayerPortalProps> = ({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        state={confirmState}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setConfirmState(null)}
+        onConfirm={runConfirm}
+      />
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, Loader2, X } from 'lucide-react';
 
 export interface ConfirmDialogState {
   open: boolean;
@@ -74,13 +74,20 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               type="button"
               disabled={busy}
               onClick={onConfirm}
-              className={`px-5 py-2 text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50 ${
+              className={`inline-flex items-center justify-center gap-2 px-5 py-2 text-xs font-bold uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 isDanger
                   ? 'bg-[#BC2D3B] text-white hover:bg-red-800'
                   : 'bg-[#212120] text-[#E0FF4F] hover:bg-[#00434A]'
               }`}
             >
-              {busy ? 'Memproses...' : state.confirmLabel || 'Ya, Lanjutkan'}
+              {busy ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Memproses...
+                </>
+              ) : (
+                state.confirmLabel || 'Ya, Lanjutkan'
+              )}
             </button>
           </div>
         </div>
