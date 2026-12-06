@@ -29,6 +29,7 @@ interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  targetDate?: string;
   recommendedTenants?: RecommendedTenant[];
   offTopic?: boolean;
 }
@@ -43,7 +44,7 @@ interface PublicAiChatWidgetProps {
   activeTenantName?: string | null;
   scheduleDate: string;
   onRequestGps: () => void;
-  onSelectGor: (slug: string) => void;
+  onSelectGor: (slug: string, date?: string) => void;
 }
 
 const QUICK_PROMPTS = [
@@ -187,6 +188,7 @@ export const PublicAiChatWidget: React.FC<PublicAiChatWidgetProps> = ({
           id: `a-${Date.now()}`,
           role: 'assistant',
           content: res.reply,
+          targetDate: res.targetDate,
           recommendedTenants: res.recommendedTenants,
           offTopic: res.offTopic,
         },
@@ -304,7 +306,7 @@ export const PublicAiChatWidget: React.FC<PublicAiChatWidgetProps> = ({
                           key={t.slug}
                           type="button"
                           onClick={() => {
-                            onSelectGor(t.slug);
+                            onSelectGor(t.slug, msg.targetDate);
                             setOpen(false);
                           }}
                           className="group flex w-full items-center justify-between gap-2 border border-[#212120] bg-[#EFF0EC] px-3 py-2 text-left transition-colors hover:bg-[#E0FF4F]"

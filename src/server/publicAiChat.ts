@@ -132,21 +132,244 @@ function addDaysIso(baseIso: string, days: number): string {
   ).padStart(2, '0')}`;
 }
 
+const MONTH_MAP: Record<string, number> = {
+  januari: 1,
+  jan: 1,
+  january: 1,
+  februari: 2,
+  pebruari: 2,
+  feb: 2,
+  february: 2,
+  maret: 3,
+  mar: 3,
+  march: 3,
+  april: 4,
+  apr: 4,
+  mei: 5,
+  may: 5,
+  juni: 6,
+  jun: 6,
+  june: 6,
+  juli: 7,
+  jul: 7,
+  july: 7,
+  agustus: 8,
+  agu: 8,
+  ags: 8,
+  aug: 8,
+  august: 8,
+  september: 9,
+  sep: 9,
+  sept: 9,
+  oktober: 10,
+  okt: 10,
+  oct: 10,
+  october: 10,
+  november: 11,
+  nov: 11,
+  nop: 11,
+  desember: 12,
+  des: 12,
+  dec: 12,
+  december: 12,
+};
+
+const WEEKDAY_MAP: Record<string, number> = {
+  minggu: 0,
+  ahad: 0,
+  sunday: 0,
+  senin: 1,
+  monday: 1,
+  selasa: 2,
+  tuesday: 2,
+  rabu: 3,
+  wednesday: 3,
+  kamis: 4,
+  thursday: 4,
+  jumat: 5,
+  "jum'at": 5,
+  friday: 5,
+  sabtu: 6,
+  saturday: 6,
+};
+
+const MONTH_NAMES_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+const WEEKDAY_NAMES_ID = [
+  'Minggu',
+  'Senin',
+  'Selasa',
+  'Rabu',
+  'Kamis',
+  'Jumat',
+  'Sabtu',
+];
+
+function buildValidIsoDate(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const dt = new Date(year, month - 1, day);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month - 1 ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function formatDateId(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const dayName = WEEKDAY_NAMES_ID[dt.getDay()] || '';
+  const monthName = MONTH_NAMES_ID[m - 1] || '';
+  return `${dayName}, ${d} ${monthName} ${y}`;
+}
+
 function resolveRequestedDate(message: string, preferredDate?: string | null): string {
   const today = getTodayIsoDate();
+  const [todayY, todayM, todayD] = today.split('-').map(Number);
   const lower = message.toLowerCase();
 
-  const isoMatch = message.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-  if (isoMatch) return isoMatch[1];
+  // 1. Explicit ISO date: YYYY-MM-DD
+  const isoMatch = message.match(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/);
+  if (isoMatch) {
+    const valid = buildValidIsoDate(
+      Number(isoMatch[1]),
+      Number(isoMatch[2]),
+      Number(isoMatch[3])
+    );
+    if (valid) return valid;
+  }
 
+  // 2. Day + Month name (+ optional Year): e.g. "10 desember", "10 des 2026", "tgl 10 desember"
+  const monthKeys = Object.keys(MONTH_MAP).join('|');
+  const dayMonthRegex = new RegExp(
+    `\\b(\\d{1,2})\\s+(${monthKeys})(?:\\s+(20\\d{2}))?\\b`,
+    'i'
+  );
+  const dayMonthMatch = lower.match(dayMonthRegex);
+  if (dayMonthMatch) {
+    const day = Number(dayMonthMatch[1]);
+    const month = MONTH_MAP[dayMonthMatch[2].toLowerCase()];
+    let year = dayMonthMatch[3] ? Number(dayMonthMatch[3]) : todayY;
+    // If no year specified and the date is already > 60 days in the past, assume next year
+    if (!dayMonthMatch[3]) {
+      const candidateMs = new Date(year, month - 1, day).getTime();
+      const todayMs = new Date(todayY, todayM - 1, todayD).getTime();
+      if (candidateMs < todayMs - 60 * 86_400_000) {
+        year += 1;
+      }
+    }
+    const valid = buildValidIsoDate(year, month, day);
+    if (valid) return valid;
+  }
+
+  // 3. Month name + Day (+ optional Year): e.g. "desember 10", "dec 10 2026"
+  const monthDayRegex = new RegExp(
+    `\\b(${monthKeys})\\s+(\\d{1,2})(?:,?\\s+(20\\d{2}))?\\b`,
+    'i'
+  );
+  const monthDayMatch = lower.match(monthDayRegex);
+  if (monthDayMatch) {
+    const month = MONTH_MAP[monthDayMatch[1].toLowerCase()];
+    const day = Number(monthDayMatch[2]);
+    let year = monthDayMatch[3] ? Number(monthDayMatch[3]) : todayY;
+    if (!monthDayMatch[3]) {
+      const candidateMs = new Date(year, month - 1, day).getTime();
+      const todayMs = new Date(todayY, todayM - 1, todayD).getTime();
+      if (candidateMs < todayMs - 60 * 86_400_000) {
+        year += 1;
+      }
+    }
+    const valid = buildValidIsoDate(year, month, day);
+    if (valid) return valid;
+  }
+
+  // 4. Numeric DD/MM/YYYY or DD-MM-YYYY or DD/MM
+  const dmyMatch = lower.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](20\d{2}))?\b/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = dmyMatch[3] ? Number(dmyMatch[3]) : todayY;
+    const valid = buildValidIsoDate(year, month, day);
+    if (valid) return valid;
+  }
+
+  // 5. "tanggal 10" or "tgl 10" (without month name -> current month, or next month if already passed)
+  const tglOnlyMatch = lower.match(/\b(?:tanggal|tgl)\s+(\d{1,2})\b/);
+  if (tglOnlyMatch) {
+    const day = Number(tglOnlyMatch[1]);
+    let year = todayY;
+    let month = todayM;
+    if (day < todayD) {
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+    }
+    const valid = buildValidIsoDate(year, month, day);
+    if (valid) return valid;
+  }
+
+  // 6. Relative keywords
   if (/\blusa\b/.test(lower)) return addDaysIso(today, 2);
   if (/\bbesok\b|\btomorrow\b/.test(lower)) return addDaysIso(today, 1);
   if (/\bhari ini\b|\btoday\b|\bsekarang\b/.test(lower)) return today;
+
+  // 7. Day-of-week keywords (e.g. "hari sabtu", "minggu ini", "jumat")
+  const weekdayKeys = Object.keys(WEEKDAY_MAP).join('|');
+  const weekdayRegex = new RegExp(`\\b(${weekdayKeys})\\b`, 'i');
+  const weekdayMatch = lower.match(weekdayRegex);
+  if (weekdayMatch) {
+    const targetDow = WEEKDAY_MAP[weekdayMatch[1].toLowerCase()];
+    const todayDow = new Date(todayY, todayM - 1, todayD).getDay();
+    let diff = (targetDow - todayDow + 7) % 7;
+    if (diff === 0 && /\bdepan\b|\bnext\b/.test(lower)) {
+      diff = 7;
+    }
+    return addDaysIso(today, diff);
+  }
 
   if (preferredDate && /^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
     return preferredDate;
   }
   return today;
+}
+
+function extractRequestedHour(message: string): number | null {
+  const lower = message.toLowerCase();
+  // e.g. "jam 19", "jam 19:00", "pukul 7 malam", "jam 8 pagi"
+  const m = lower.match(
+    /\b(?:jam|pukul)\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*(pagi|siang|sore|malam))?\b/
+  );
+  if (m) {
+    let h = Number(m[1]);
+    const period = m[3];
+    if (period === 'malam' && h >= 1 && h <= 11) h += 12;
+    else if (period === 'sore' && h >= 1 && h <= 7) h += 12;
+    else if (period === 'siang' && h >= 1 && h <= 5) h += 12;
+    if (h >= 0 && h <= 23) return h;
+  }
+  const colonMatch = lower.match(/\b([01]?\d|2[0-3]):00\b/);
+  if (colonMatch) {
+    return Number(colonMatch[1]);
+  }
+  return null;
 }
 
 function formatHour(h: number): string {
@@ -283,6 +506,7 @@ interface TenantLiveContext {
     name: string;
     floorType: FloorType;
     status: string;
+    freeHourNumbers: number[];
     availableHours: string[];
     availableHourCount: number;
   }>;
@@ -356,6 +580,7 @@ function buildLiveContexts(
           name: court.name,
           floorType: court.floorType,
           status: court.status,
+          freeHourNumbers: freeHours,
           availableHours: compressHoursToRanges(freeHours),
           availableHourCount: freeHours.length,
         };
@@ -453,12 +678,21 @@ function buildLiveContexts(
   return contexts;
 }
 
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const ALLOWED_DOMAIN_REGEX = new RegExp(
+  `\\b(${ALLOWED_DOMAIN_KEYWORDS.map(escapeRegex).join('|')})\\b`,
+  'i'
+);
+
 function isDomainRelevant(
   message: string,
   contexts: TenantLiveContext[]
 ): boolean {
   const lower = message.toLowerCase();
-  if (ALLOWED_DOMAIN_KEYWORDS.some((kw) => lower.includes(kw))) {
+  if (ALLOWED_DOMAIN_REGEX.test(lower)) {
     return true;
   }
   // Check if user mentions any known GOR name, slug, or city
@@ -470,7 +704,11 @@ function isDomainRelevant(
       ctx.city
         .toLowerCase()
         .split(/\s+/)
-        .some((part) => part.length >= 4 && lower.includes(part))
+        .some(
+          (part) =>
+            part.length >= 4 &&
+            new RegExp(`\\b${escapeRegex(part)}\\b`, 'i').test(lower)
+        )
     ) {
       return true;
     }
@@ -616,12 +854,60 @@ function generateLocalAssistantReply(
   }
 
   // 4. Default: Schedule & Availability + General Court Info
+  const requestedHour = extractRequestedHour(message);
+  const dateLabel = `${formatDateId(targetDate)} (${targetDate})`;
+
+  if (requestedHour !== null) {
+    const slotText = `${formatHour(requestedHour)}–${formatHour(requestedHour + 1)}`;
+    const lines: string[] = [
+      `Ketersediaan lapangan pada **${dateLabel}** pukul **${slotText}**:`,
+    ];
+    for (const t of targetList.slice(0, 3)) {
+      const distText =
+        t.distanceKm !== null ? ` • ${t.distanceKm.toFixed(1)} km` : '';
+      if (requestedHour < t.openHour || requestedHour >= t.closeHour) {
+        lines.push(
+          `**${t.name}** (${t.city}${distText}): Tutup pada jam tersebut (jam operasional ${formatHour(t.openHour)}–${formatHour(t.closeHour)}).`
+        );
+        continue;
+      }
+      const freeCourts = t.courts.filter((c) =>
+        c.freeHourNumbers.includes(requestedHour)
+      );
+      if (freeCourts.length > 0) {
+        lines.push(
+          `**${t.name}** (${t.city}${distText}) — **Tersedia ${freeCourts.length} lapangan** pada ${slotText}:\n` +
+            freeCourts
+              .map((c) => `  • ${c.name} (${floorLabel(c.floorType)})`)
+              .join('\n')
+        );
+      } else {
+        lines.push(
+          `**${t.name}** (${t.city}${distText}) — **Penuh** pada ${slotText}. Slot kosong lain hari tersebut:\n` +
+            t.courts
+              .map(
+                (c) =>
+                  `  • ${c.name}: ${c.availableHours.length > 0 ? c.availableHours.join(', ') : 'Penuh'}`
+              )
+              .join('\n')
+        );
+      }
+    }
+    lines.push('\nKlik tombol GOR di bawah untuk langsung membuka tabel jadwal & booking.');
+    return { reply: lines.join('\n\n'), matchedTenants: targetList.slice(0, 3) };
+  }
+
   const lines: string[] = [
-    `Ketersediaan jadwal lapangan untuk tanggal **${targetDate}**:`,
+    `Ketersediaan jadwal lapangan untuk **${dateLabel}**:`,
   ];
   for (const t of targetList.slice(0, 3)) {
     const distText =
       t.distanceKm !== null ? ` • ${t.distanceKm.toFixed(1)} km` : '';
+    const totalFreeSlots = t.courts.reduce((s, c) => s + c.availableHourCount, 0);
+    const statusBadge =
+      totalFreeSlots > 0
+        ? `Masih tersedia (${totalFreeSlots} slot jam kosong)`
+        : 'Sudah penuh';
     const courtDetails = t.courts
       .map((c) => {
         const slots =
@@ -632,7 +918,7 @@ function generateLocalAssistantReply(
       })
       .join('\n');
     lines.push(
-      `**${t.name}** (${t.city}${distText}) — Buka ${formatHour(t.openHour)}–${formatHour(t.closeHour)}, mulai ${formatRp(t.lowestHourlyRate)}/jam:\n${courtDetails}`
+      `**${t.name}** (${t.city}${distText}) — ${statusBadge} | Buka ${formatHour(t.openHour)}–${formatHour(t.closeHour)}, mulai ${formatRp(t.lowestHourlyRate)}/jam:\n${courtDetails}`
     );
   }
   lines.push('\nKlik tombol GOR di bawah untuk langsung membuka tabel jadwal & booking.');

@@ -1712,9 +1712,9 @@ export const PublicGorLanding: React.FC<PublicGorLandingProps> = ({
         activeTenantName={scheduleData?.tenant.name ?? null}
         scheduleDate={scheduleDate}
         onRequestGps={() => handleDetectLocation(false)}
-        onSelectGor={(slug) => {
+        onSelectGor={(slug, date) => {
           setSelectedSlug(slug);
-          setScheduleDate(todayStr());
+          setScheduleDate(date || todayStr());
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
       />
