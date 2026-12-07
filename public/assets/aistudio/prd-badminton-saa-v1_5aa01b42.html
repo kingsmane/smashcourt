@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PRD v1.1 — Badminton GOR Management SaaS</title>
+  <title>PRD v2.0 — SmashCourt Badminton GOR Management SaaS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -578,7 +578,7 @@
     <div class="top-nav-inner">
       <div class="brand">
         <span class="brand-dot"></span>
-        BADMINTON GOR SAAS — PRD v1.1
+        SMASHCOURT SAAS — PRD v2.0
       </div>
       <div class="nav-links">
         <a href="#ringkasan">Ringkasan</a>
@@ -589,7 +589,7 @@
         <a href="#langganan">Langganan</a>
         <a href="#database">Database</a>
         <a href="#desain">UI/UX</a>
-        <a href="#roadmap">Roadmap</a>
+        <a href="#deployment">Deploy & SEO</a>
       </div>
       <button class="btn-print" onclick="window.print()">Cetak / PDF</button>
     </div>
@@ -598,29 +598,27 @@
   <!-- Hero Banner -->
   <header class="hero">
     <div class="hero-inner">
-      <div class="hero-badge">Product Requirements Document • v1.1 (Updated)</div>
-      <h1>Multi-Tenant <span>Badminton GOR</span> Management SaaS</h1>
+      <div class="hero-badge">Product Requirements Document • v2.0 (As-Built Production Spec)</div>
+      <h1>SmashCourt — <span>Multi-Tenant Badminton GOR</span> SaaS</h1>
       <p class="hero-desc">
-        Platform SaaS <em>self-service</em> khusus operasional GOR Bulu Tangkis dengan manajemen jadwal 1-layar, POS kantin <em>open bill</em>, akun pemain via <strong>Google OAuth (Gmail)</strong> beserta riwayat &amp; program diskon tenant, pembayaran <strong>Hybrid (Manual + QRIS PG)</strong>, <em>landing page</em> geolokasi <em>real-time</em>, serta layar TV lapangan bertimer dan beriklan mitra.
+        Platform SaaS <em>self-service</em> multi-tenant khusus operasional GOR Bulu Tangkis dengan pemisahan portal B2C Pemain &amp; B2B Mitra GOR, kasir 1-layar terpisah dengan <strong>POS Kantin &amp; Struk Thermal (58mm/80mm)</strong>, autentikasi ganda <strong>Google OAuth 2.0 + Email &amp; Password</strong>, pembayaran <strong>Hybrid (Manual + Sub-Account QRIS, E-Wallet, VA)</strong>, laporan keuangan lengkap Owner &amp; Super Admin, serta layar TV lapangan bertimer sinkron waktu server.
       </p>
       <div class="meta-grid">
         <div class="meta-item">
           <div class="meta-label">Tanggal & Versi</div>
-          <div class="meta-value">5 Desember 2026 • v1.1</div>
+          <div class="meta-value">7 Desember 2026 • v2.0</div>
         </div>
         <div class="meta-item">
-          <div class="meta-label">Autentikasi Pemain</div>
-          <div class="meta-value">Google OAuth (Gmail) + Riwayat</div>
+          <div class="meta-label">Autentikasi & Sesi</div>
+          <div class="meta-value">Google OAuth 2.0 + Email/Password (HttpOnly Cookie)</div>
         </div>
         <div class="meta-item">
           <div class="meta-label">Arsitektur Pembayaran</div>
-          <div class="meta-value">Hybrid (Manual + QRIS Sub-Account)</div>
+          <div class="meta-value">Hybrid (Manual + Mayar.id/Xendit QRIS, E-Wallet, VA)</div>
         </div>
         <div class="meta-item">
-          <div class="meta-label">Referensi Desain UI</div>
-          <div class="meta-value">
-            <a href="https://preview.themeforest.net/item/padelo-padel-club-court-booking-elementor-pro-template-kit/full_screen_preview/58999352" target="_blank" rel="noopener noreferrer">Padelo Court Booking Kit ↗</a>
-          </div>
+          <div class="meta-label">Sistem Desain & Deploy</div>
+          <div class="meta-value">Racqon Editorial UI • Vercel Serverless + Neon PG</div>
         </div>
       </div>
     </div>
@@ -676,23 +674,23 @@
           <tbody>
             <tr>
               <td><strong>Super Admin Platform</strong></td>
-              <td>Kelola semua tenant, paket langganan, verifikasi KYC QRIS Dinamis, monitoring transaksi platform &amp; <em>payout</em>.</td>
-              <td>Tidak mengubah data operasional transaksi harian milik GOR secara langsung.</td>
+              <td>4 tab terstruktur: <strong>Laporan Keuangan</strong> (Harian/Bulanan/Range + Export CSV/Excel), <strong>Tenant &amp; Langganan</strong> (status Aktif/≤7h/Lewat Bayar/Suspend, +30 Hari, verifikasi KYC Sub-Account), <strong>Manajemen User</strong> (semua level RBAC filter per Tenant GOR + CRUD), dan <strong>Transaksi &amp; Log</strong> (Payout &amp; Audit Log).</td>
+              <td>Dilindungi <code>SUPER_ADMIN_EMAILS</code>; tidak dapat menghapus akun sendiri; tidak mengubah transaksi harian GOR.</td>
             </tr>
             <tr>
               <td><strong>Owner GOR (Tenant Admin)</strong></td>
-              <td>Pengaturan penuh GOR: profil &amp; koordinat GPS, daftar lapangan, matriks harga, program voucher/diskon, manajemen staf, rekening/PG, iklan TV, laporan keuangan &amp; <em>audit log</em>.</td>
-              <td>Terisolasi ketat pada <code>tenant_id</code> sendiri; dibatasi kuota paket aktif; <strong>hanya boleh melihat riwayat pemain di GOR miliknya sendiri</strong>.</td>
+              <td>8 menu sidebar: Lapangan &amp; Tarif (+ Riwayat Penggunaan), Kantin POS (HPP/Harga Jual/Margin/Kategori Custom), Staf &amp; Shift (Hak Akses + Password Manual/Auto), Laporan Keuangan (Harian/Mingguan/Bulanan + Kartu Stok + Export CSV/Excel), Pembayaran &amp; Payout, Iklan TV, Voucher/CRM/Log, Profil &amp; Langganan.</td>
+              <td>Terisolasi ketat pada <code>tenant_id</code> sendiri (terkunci di Owner Console, Kasir, &amp; TV Screen); dibatasi kuota paket aktif; hanya melihat CRM pemain GOR miliknya.</td>
             </tr>
             <tr>
               <td><strong>Kasir / Admin Lapangan</strong></td>
-              <td>Operasional harian: 1-Screen Booking Matrix, input <em>walk-in</em>, konfirmasi transfer manual, POS kantin (<em>open bill</em>), tutup <em>shift</em> kasir.</td>
-              <td>Dilarang menghapus transaksi lunas, mengubah pengaturan rekening bank, atau mengubah laporan historis.</td>
+              <td>Operasional harian 2-tab: <strong>Sewa Lapangan (Matriks)</strong> &amp; <strong>POS Kantin &amp; Billing</strong> (Gabung Sesi Lapangan / Pembeli Umum Non-Pemain), hapus/kurangi item POS, cetak Struk Thermal 58mm/80mm, Approve/Tolak transfer manual, Reschedule insidental, dan Tutup Shift Kasir.</td>
+              <td>Dilarang menghapus/membatalkan transaksi lunas, mengubah pengaturan rekening bank, atau mengubah laporan historis.</td>
             </tr>
             <tr>
-              <td><strong>Pemain (Google Account)</strong></td>
-              <td>Cek jadwal publik tanpa login; <em>booking</em> &amp; bayar via <strong>Login/Register Google OAuth (Gmail)</strong>; akses riwayat main, status pesanan aktif, &amp; dompet voucher.</td>
-              <td>1 akun global lintas GOR, namun akses detail transaksi dikunci ke <code>player_id</code> miliknya sendiri (+ UUID URL). Batas <em>temporary hold</em> &amp; klaim voucher dikunci per akun Gmail.</td>
+              <td><strong>Pemain (Google / Email)</strong></td>
+              <td>Cek jadwal publik tanpa login; <em>booking</em> &amp; bayar via <strong>Google OAuth 2.0 (Gmail)</strong> atau <strong>Email &amp; Password</strong>; pilih QRIS/E-Wallet/VA/Transfer Manual; akses <em>Pesanan Saya</em>, riwayat main, &amp; dompet voucher.</td>
+              <td>1 akun global lintas GOR, sesi terenkripsi via <code>HttpOnly</code> cookie (<code>sc_session</code>), dan batas klaim voucher terkunci per akun.</td>
             </tr>
             <tr>
               <td><strong>Perangkat Screen TV</strong></td>
@@ -754,14 +752,21 @@
         Tenant dapat menetapkan tarif otomatis berdasarkan kombinasi 4 variabel: <strong>Hari</strong> (<em>Weekday</em> vs <em>Weekend/Libur</em>), <strong>Rentang Jam</strong> (Pagi/Siang jam sepi vs Malam <em>Prime Time</em>), <strong>Jenis Lantai Lapangan</strong> (Karpet vs Non-Karpet), dan <strong>Tipe Pemain</strong> (Umum vs Member). Sistem wajib menghitung tarif secara akurat meskipun durasi main melintasi batas jam tarif yang berbeda (misal 16.00–18.00 saat <em>prime time</em> mulai pukul 17.00).
       </p>
 
-      <h3>3.5 Gabung Nota (Open Bill) + Mini POS Kantin</h3>
+      <h3>3.5 Kasir Terpisah: Sewa Lapangan vs POS Kantin (Gabung Billing &amp; Struk Thermal)</h3>
       <ul>
-        <li><strong>Keranjang Aktif Per Lapangan:</strong> Saat pemain <em>check-in</em>, sistem membuka <em>tab</em> nota aktif untuk lapangan tersebut.</li>
-        <li><strong>Item Khas GOR:</strong> Tambah cepat <em>shuttlecock</em> (per slop atau satuan), air mineral/minuman, sewa raket, hingga jasa pasang senar/grip langsung ke nota lapangan yang sama.</li>
-        <li><strong>Fleksibilitas Pelunasan:</strong> Mendukung skema DP di awal, pelunasan campuran (misal DP via transfer + pelunasan tunai di tempat), serta <em>split bill</em>.</li>
+        <li><strong>Pemisahan Tampilan 2 Tab:</strong> Halaman Kasir dipisahkan menjadi tab <strong>Sewa Lapangan (Matriks)</strong> dan tab <strong>POS Kantin &amp; Billing</strong> agar operasional fokus namun tetap bisa digabung ke 1 billing pelunasan.</li>
+        <li><strong>Dua Mode Transaksi POS:</strong> Mendukung <strong>(1) Gabung Sesi Lapangan</strong> (Open Bill terhubung ke booking aktif) dan <strong>(2) Pembeli Umum / Non-Pemain</strong> (POS walk-in mandiri tanpa jadwal lapangan).</li>
+        <li><strong>Kalkulasi Sisa Bayar Akurat:</strong> Rincian memisahkan blok <em>Sewa Lapangan</em> dan <em>Belanja POS Kantin</em>. Jika sewa lapangan sudah berstatus <strong>LUNAS</strong> lalu pelanggan membeli produk POS, kasir hanya menagih nominal <strong>Sisa POS Kantin</strong>.</li>
+        <li><strong>Katalog, Pencarian &amp; Hapus Item POS:</strong> Katalog POS dilengkapi pencarian nama/kategori, filter kategori, tombol kurangi (<code>-1</code>) &amp; hapus item POS yang otomatis mengembalikan stok dan mencatat retur ke kartu stok.</li>
+        <li><strong>Struk POS Thermal (58mm / 80mm):</strong> Cetak struk standar printer thermal POS lengkap dengan header otomatis <strong>Nama, Alamat, Kota, &amp; WA GOR Aktif</strong>, rincian sewa &amp; POS, status pelunasan, serta opsi cetak ulang.</li>
       </ul>
 
-      <h3>3.6 Akun Pemain (Google OAuth), Riwayat Booking & Program Diskon Tenant</h3>
+      <h3>3.6 Standar UX CRUD Global (Confirm, Loading, Alert)</h3>
+      <p>
+        Seluruh aksi <strong>Simpan (Create)</strong>, <strong>Edit (Update)</strong>, dan <strong>Hapus (Delete)</strong> di halaman Owner GOR, Super Admin, Kasir, maupun Portal Pemain wajib melewati alur seragam: <strong>(1) Dialog Konfirmasi (<code>ConfirmDialog</code>)</strong> sebelum eksekusi, <strong>(2) Status Loading</strong> (tombol nonaktif + ikon spinner) saat request diproses, dan <strong>(3) Banner Alert</strong> (hijau untuk berhasil / merah untuk gagal).
+      </p>
+
+      <h3>3.7 Akun Pemain (Google OAuth &amp; Email/Password), Riwayat &amp; Program Diskon</h3>
       <div class="grid-2">
         <div class="sub-card">
           <h4>Alur Akun & Riwayat Pemain <span class="badge badge-blue">Gmail OAuth</span></h4>
@@ -818,8 +823,10 @@
 
       <h3>Spesifikasi Teknis Screen TV</h3>
       <ul>
-        <li><strong>Tahan Putus Koneksi:</strong> Sinkronisasi jadwal dan daftar iklan menggunakan <em>polling</em> ringan tiap 30–60 detik (atau SSE), sementara <em>countdown timer</em> berjalan lokal di browser klien agar tidak berhenti saat Wi-Fi GOR terputus sesaat.</li>
-        <li><strong>Pengaturan Fleksibel Tenant:</strong> Tenant dapat mengatur interval iklan (detik), durasi tampil iklan (detik), aktif/nonaktif suara <em>chime</em>, serta target lapangan tertentu untuk setiap materi iklan mitra (<em>banner</em> gambar pada Fase 1; video pada fase lanjutan).</li>
+        <li><strong>Sinkronisasi Ketat Waktu Server:</strong> Endpoint <code>/api/screen/:slug/:courtCode</code> mencocokkan jam berjalan aktual server (<code>serverTimeIso</code>). Jika tidak ada booking aktif dalam rentang jam sekarang atau sesi telah lewat, layar otomatis masuk ke mode <strong>Idle / Kosong</strong> (tidak menampilkan sesi kadaluarsa).</li>
+        <li><strong>True Fullscreen Stadium Scale:</strong> Tampilan layar penuh <code>100vw × 100vh</code> dengan tipografi timer raksasa (<code>clamp(6rem, 16vw, 20rem)</code>) agar terbaca jelas dari jarak 10–15 meter.</li>
+        <li><strong>Tahan Putus Koneksi:</strong> Sinkronisasi jadwal dan daftar iklan menggunakan <em>polling</em> ringan tiap 30 detik, sementara <em>countdown timer</em> berjalan lokal di browser klien agar tidak berhenti saat Wi-Fi GOR terputus sesaat.</li>
+        <li><strong>Pengaturan Fleksibel Tenant:</strong> Tenant dapat mengatur interval iklan (detik), durasi tampil iklan (detik), aktif/nonaktif suara <em>chime</em>, serta target lapangan tertentu untuk setiap materi iklan mitra.</li>
       </ul>
     </section>
 
@@ -844,12 +851,12 @@
           </ul>
         </div>
         <div class="sub-card">
-          <h4>Mode B: QRIS Dinamis Otomatis <span class="badge badge-blue">Opsional via KYC</span></h4>
+          <h4>Mode B: Payment Gateway Otomatis <span class="badge badge-blue">QRIS · E-Wallet · VA</span></h4>
           <ul>
-            <li><strong>Setup Tenant:</strong> Lengkapi rekening pencairan + dokumen KYC (KTP/NPWP) untuk pembuatan <em>Sub-Account</em> pada Payment Gateway berlisensi BI (misal Xendit XenPlatform / layanan split-payment sejenis).</li>
-            <li><strong>Alur Pemain:</strong> Sistem membuat QRIS dinamis sesuai nominal akhir (setelah potongan voucher jika ada) + <em>convenience fee</em> (Rp2.000–Rp3.000 dibebankan ke pemain agar GOR terima bersih 100%).</li>
-            <li><strong>Otomatisasi Penuh:</strong> <em>Webhook</em> PG otomatis mengubah status menjadi <strong>Lunas</strong> dan mengaktifkan jadwal pada <strong>Court Screen</strong>.</li>
-            <li><strong>Pencairan Dana:</strong> Dana terkumpul di saldo sub-akun tenant dan dicairkan otomatis (H+1) atau manual via tombol <em>Tarik Saldo</em>.</li>
+            <li><strong>Setup Tenant:</strong> Lengkapi rekening pencairan + dokumen KYC (KTP/NPWP) untuk pembuatan <em>Sub-Account</em> pada Payment Gateway berlisensi BI (<strong>Mayar.id / Xendit</strong>).</li>
+            <li><strong>Pilihan Channel Pelanggan (Anti No-Show):</strong> Booking online menyediakan 4 metode bayar di muka: <strong>QRIS Dinamis (<code>pg_qris</code>)</strong> dengan simulasi QR Code SVG, <strong>E-Wallet (<code>pg_ewallet</code>: GoPay/OVO/DANA/ShopeePay)</strong>, <strong>Virtual Account (<code>pg_va</code>: BCA/Mandiri/BNI/BRI)</strong>, dan <strong>Transfer Bank Manual</strong>. Pembayaran <strong>Tunai (<code>cash</code>)</strong> khusus untuk <em>walk-in</em> di Kasir.</li>
+            <li><strong>Otomatisasi Penuh:</strong> <em>Webhook</em> PG otomatis mengubah status menjadi <strong>Lunas</strong>, menambah <em>Saldo QRIS Siap Tarik</em> milik GOR (100% bersih), dan mencatat <em>convenience fee</em> ke laporan Super Admin.</li>
+            <li><strong>Pencairan Dana:</strong> Saldo terkumpul di sub-akun tenant dan dapat dicairkan kapan saja via tombol <em>Tarik Saldo (Payout)</em>.</li>
           </ul>
         </div>
       </div>
@@ -962,9 +969,9 @@
               <td>Profil GOR, koordinat geolokasi, dan status langganan aktif.</td>
             </tr>
             <tr>
-              <td><code>players</code> <span class="badge badge-blue">Baru</span></td>
-              <td><code>id</code>, <code>google_id</code> (unique), <code>email</code> (unique), <code>name</code>, <code>phone_wa</code> (indexed), <code>avatar_url</code>, <code>created_at</code></td>
-              <td>Master akun global pemain hasil autentikasi Google OAuth (Gmail).</td>
+              <td><code>players</code> <span class="badge badge-green">Update</span></td>
+              <td><code>id</code>, <code>google_id</code> (unique), <code>email</code> (unique), <code>name</code>, <code>phone_wa</code> (indexed), <code>role</code> (player/cashier/owner/super_admin), <code>tenant_id</code>, <code>password_hash</code> (scrypt), <code>avatar_url</code>, <code>created_at</code></td>
+              <td>Master akun global seluruh peran (Google OAuth &amp; Email/Password).</td>
             </tr>
             <tr>
               <td><code>courts</code></td>
@@ -997,9 +1004,9 @@
               <td>Log pemakaian voucher untuk mengunci batas klaim per akun Gmail.</td>
             </tr>
             <tr>
-              <td><code>open_bills</code> &amp; <code>pos_items</code></td>
-              <td><code>booking_id</code>, <code>item_id</code>, <code>qty</code>, <code>unit_price</code>, <code>subtotal</code> (terhubung ke master stok kantin)</td>
-              <td>Pencatatan gabung nota kantin (kok, minum, sewa raket, senar).</td>
+              <td><code>open_bills</code>, <code>pos_items</code> &amp; <code>stock_movements</code> <span class="badge badge-blue">Update</span></td>
+              <td><code>pos_items</code> (<code>buy_price</code>/HPP, <code>price</code>, <code>category</code>, <code>stock</code>); <code>open_bills</code> (<code>booking_id</code>, <code>qty</code>, <code>subtotal</code>); <code>stock_movements</code> (<code>movement_type</code> in/out, <code>qty</code>, <code>buy_price</code>, <code>sell_price</code>)</td>
+              <td>Master produk kantin (HPP &amp; margin), open bill lapangan, POS walk-in, serta kartu stok barang masuk/keluar &amp; retur.</td>
             </tr>
             <tr>
               <td><code>court_screens</code></td>
@@ -1017,14 +1024,19 @@
               <td>Konfigurasi metode pembayaran Hybrid per tenant.</td>
             </tr>
             <tr>
-              <td><code>payments</code></td>
-              <td><code>id</code>, <code>tenant_id</code>, <code>booking_id</code>, <code>method</code> (cash/manual_transfer/static_qris/pg_qris), <code>amount</code>, <code>convenience_fee</code>, <code>status</code>, <code>proof_url</code>, <code>pg_ref_id</code>, <code>verified_by</code>, <code>paid_at</code></td>
-              <td>Riwayat pembayaran DP, pelunasan, maupun <em>split payment</em>.</td>
+              <td><code>payments</code> <span class="badge badge-green">Update</span></td>
+              <td><code>id</code>, <code>tenant_id</code>, <code>booking_id</code>, <code>method</code> (cash/manual_transfer/static_qris/pg_qris/pg_ewallet/pg_va/edc), <code>amount</code>, <code>convenience_fee</code>, <code>status</code>, <code>proof_url</code>, <code>pg_ref_id</code>, <code>verified_by</code>, <code>paid_at</code></td>
+              <td>Riwayat pembayaran DP, pelunasan, POS langsung, maupun <em>split payment</em> lintas channel PG.</td>
             </tr>
             <tr>
               <td><code>tenant_payouts</code></td>
               <td><code>id</code>, <code>tenant_id</code>, <code>bank_name</code>, <code>account_number</code>, <code>account_holder</code>, <code>amount</code>, <code>payout_fee</code>, <code>status</code>, <code>pg_payout_id</code></td>
-              <td>Pencairan dana hasil QRIS Dinamis ke rekening terdaftar GOR.</td>
+              <td>Pencairan dana hasil QRIS/PG Sub-Account ke rekening terdaftar GOR.</td>
+            </tr>
+            <tr>
+              <td><code>staff_members</code>, <code>cashier_shifts</code> &amp; <code>audit_logs</code> <span class="badge badge-blue">Baru</span></td>
+              <td><code>staff_members</code> (role, shift, active); <code>cashier_shifts</code> (cash/transfer/qris totals, notes); <code>audit_logs</code> (actor, action, detail); <code>app_state_store</code> (fast JSONB snapshot)</td>
+              <td>Manajemen staf &amp; shift kasir, rekap tutup shift, jejak audit operasional, serta commit snapshot 1-query ke Neon PostgreSQL dengan sinkronisasi relasional asinkron di background.</td>
             </tr>
           </tbody>
         </table>
@@ -1035,31 +1047,67 @@
     <section id="desain" class="card">
       <div class="section-header">
         <span class="section-num">08</span>
-        <h2>Panduan UI/UX & Referensi Desain</h2>
+        <h2>Panduan UI/UX &amp; Sistem Desain (Racqon Editorial)</h2>
       </div>
       <p>
-        Antarmuka mengadaptasi estetika template referensi <strong>Padelo — Padel Club &amp; Court Booking</strong>
-        (<a href="https://preview.themeforest.net/item/padelo-padel-club-court-booking-elementor-pro-template-kit/full_screen_preview/58999352" target="_blank" rel="noopener noreferrer" style="color:var(--accent-emerald-dark); font-weight:600;">ThemeForest Preview #58999352 ↗</a>): nuansa klub olahraga modern yang energik, kontras tinggi, tipografi geometris tegas, dan kartu modular bersih.
+        Antarmuka mengadopsi sistem desain <strong>Racqon Architectural Editorial</strong>: kontras tinggi, sudut tajam <code>0px</code> (<code>rounded-none</code>), tipografi display tegas <strong>Unbounded</strong> dipadukan dengan <strong>Inter</strong> untuk angka tabular &amp; keterbacaan operasional, serta pemisahan jelas antara Landing Page B2C (<code>/</code>) dan Landing Page B2B Mitra GOR (<code>/untuk-gor</code>).
       </p>
 
       <div class="swatch-grid">
         <div class="swatch">
-          <div class="swatch-color" style="background:#0b1915;"></div>
-          <div class="swatch-info"><strong>Deep Court Dark</strong><span>#0B1915</span></div>
+          <div class="swatch-color" style="background:#212120;"></div>
+          <div class="swatch-info"><strong>Editorial Charcoal</strong><span>#212120</span></div>
         </div>
         <div class="swatch">
-          <div class="swatch-color" style="background:#c5f82a;"></div>
-          <div class="swatch-info"><strong>Sport Volt Accent</strong><span>#C5F82A</span></div>
+          <div class="swatch-color" style="background:#e0ff4f;"></div>
+          <div class="swatch-info"><strong>Electric Lime Accent</strong><span>#E0FF4F</span></div>
         </div>
         <div class="swatch">
-          <div class="swatch-color" style="background:#10b981;"></div>
-          <div class="swatch-info"><strong>Available Emerald</strong><span>#10B981</span></div>
+          <div class="swatch-color" style="background:#00434a;"></div>
+          <div class="swatch-info"><strong>Deep Court Teal</strong><span>#00434A</span></div>
         </div>
         <div class="swatch">
-          <div class="swatch-color" style="background:#f4f7f5;"></div>
-          <div class="swatch-info"><strong>Clean Surface</strong><span>#F4F7F5</span></div>
+          <div class="swatch-color" style="background:#eff0ec;"></div>
+          <div class="swatch-info"><strong>Architectural Surface</strong><span>#FAFAFA / #EFF0EC</span></div>
         </div>
       </div>
 
       <ul>
-        <li><strong>Landing Page &amp; Portal Pemain (Mobile-First):</strong> Hero gelap dengan tombol CTA kontras tinggi (<em>Sport Volt</em>), bilah pencarian lokasi &amp; filter cepat <em>above the fold</em>, kartu daftar GOR dengan status <em>real-time</em>, serta tombol
+        <li><strong>Landing Page B2C (<code>/</code>) &amp; Portal Pemain (<code>/player</code>):</strong> Fokus pencarian &amp; booking GOR real-time, direktori 15+ GOR JABODETABEK, checkout 4 metode bayar dengan simulasi QRIS/E-Wallet/VA, serta dompet voucher &amp; stamp loyalitas.</li>
+        <li><strong>Landing Page B2B Mitra GOR (<code>/untuk-gor</code>):</strong> Khusus akuisisi pemilik GOR (paket harga transparan, kalkulator ROI iklan TV, dan pendaftaran GOR mandiri otomatis login).</li>
+        <li><strong>App Shell Operasional (<code>/cashier</code> &amp; <code>/owner</code>):</strong> Sidebar/topbar gelap kontras tinggi, komponen <code>ConfirmDialog</code> seragam dengan loading spinner, serta alert hijau/merah pada seluruh aksi CRUD.</li>
+      </ul>
+    </section>
+
+    <!-- 9. Arsitektur Deployment, Performa & SEO -->
+    <section id="deployment" class="card">
+      <div class="section-header">
+        <span class="section-num">09</span>
+        <h2>Arsitektur Deployment (Vercel + Neon PG) &amp; SEO</h2>
+      </div>
+      <div class="grid-2">
+        <div class="sub-card">
+          <h4>Deployment &amp; Performa Database</h4>
+          <ul>
+            <li><strong>Stack:</strong> React 19 + Vite 8 + Tailwind CSS v4 + Express API + PostgreSQL (Neon).</li>
+            <li><strong>Vercel Serverless Ready:</strong> <code>api/index.ts</code> mengekspor <code>createApiApp()</code> dari <code>server.ts</code> dengan konfigurasi <code>vercel.json</code> untuk routing <code>/api/*</code> dan SPA fallback.</li>
+            <li><strong>Commit Cepat (~1.5 detik):</strong> Penyimpanan transaksi menggunakan 1 query snapshot <code>app_state_store</code> agar booking &amp; login selalu responsif, diikuti sinkronisasi 19 tabel relasional secara asinkron (<em>debounced single-flight</em>).</li>
+          </ul>
+        </div>
+        <div class="sub-card">
+          <h4>SEO &amp; Social Share Preview</h4>
+          <ul>
+            <li><strong>Open Graph &amp; Twitter Card:</strong> Lengkap dengan <code>og:title</code>, <code>og:description</code>, <code>og:image</code> (<code>/og-cover.jpg</code>), <code>og:url</code>, dan <code>twitter:card=summary_large_image</code> agar tampil nama website, deskripsi, dan foto thumbnail saat link dibagikan di WhatsApp/sosmed.</li>
+            <li><strong>Search Indexing:</strong> Dilengkapi <code>favicon.svg</code>, <code>canonical</code>, <code>robots.txt</code>, <code>sitemap.xml</code>, serta JSON-LD <code>WebSite</code> structured data.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    SmashCourt — Multi-Tenant Badminton GOR Management SaaS • PRD v2.0 (Updated 7 Desember 2026)
+  </footer>
+</body>
+</html>
