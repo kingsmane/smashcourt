@@ -1496,8 +1496,11 @@ class NeonDatabaseEngine {
       this.pool = new Pool({
         connectionString: dbUrl,
         ssl: { rejectUnauthorized: false },
-        max: 10,
-        connectionTimeoutMillis: 12000,
+        max: process.env.VERCEL ? 3 : 10,
+        connectionTimeoutMillis: 8000,
+        idleTimeoutMillis: 15000,
+        statement_timeout: 8000,
+        idle_in_transaction_session_timeout: 8000,
       });
       this.pool.on('error', (err) => {
         console.error('[Neon PG Pool Error]', err.message);
@@ -1521,8 +1524,24 @@ class NeonDatabaseEngine {
     }
 
     try {
-      // Create PRD v1.1 relational schema + snapshot sync table on Neon PostgreSQL
-      await this.pool.query(`
+      // Fast path: read existing JSONB snapshot directly (zero DDL / ACCESS EXCLUSIVE lock on cold start)
+      let existingRows: Array<{ state_json: unknown }> | null = null;
+      try {
+        const fast = await this.pool.query(
+          'SELECT state_json FROM app_state_store WHERE key = $1',
+          ['primary']
+        );
+        existingRows = fast.rows;
+      } catch (fastErr: unknown) {
+        const pgCode = (fastErr as { code?: string })?.code;
+        if (pgCode !== '42P01') {
+          throw fastErr;
+        }
+      }
+
+      if (existingRows === null) {
+        // One-time bootstrap: create PRD v1.1 relational schema + snapshot sync table on fresh DB
+        await this.pool.query(`
         CREATE TABLE IF NOT EXISTS subscription_plans (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL,
@@ -1805,14 +1824,15 @@ class NeonDatabaseEngine {
         CREATE INDEX IF NOT EXISTS idx_shifts_tenant_date ON cashier_shifts(tenant_id, shift_date);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant ON audit_logs(tenant_id);
       `);
+        const afterInit = await this.pool.query(
+          'SELECT state_json FROM app_state_store WHERE key = $1',
+          ['primary']
+        );
+        existingRows = afterInit.rows;
+      }
 
-      const existing = await this.pool.query(
-        'SELECT state_json FROM app_state_store WHERE key = $1',
-        ['primary']
-      );
-
-      if (existing.rows.length > 0 && existing.rows[0].state_json) {
-        const loaded = existing.rows[0].state_json as AppDataState;
+      if (existingRows.length > 0 && existingRows[0].state_json) {
+        const loaded = existingRows[0].state_json as AppDataState;
         this.state = {
           ...createSeedState(),
           ...loaded,
@@ -1862,7 +1882,9 @@ class NeonDatabaseEngine {
   }
 
   private scheduleRelationalSync(): void {
-    if (this.storageMode !== 'neon_postgres' || !this.pool) return;
+    // Never run deferred background SQL transactions on Vercel Serverless —
+    // Vercel freezes the lambda after HTTP response, leaving dangling 'idle in transaction' locks on Neon.
+    if (process.env.VERCEL || this.storageMode !== 'neon_postgres' || !this.pool) return;
     if (this.relationalSyncTimer) {
       clearTimeout(this.relationalSyncTimer);
     }

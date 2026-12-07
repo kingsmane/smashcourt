@@ -708,6 +708,8 @@ export function createApiApp() {
     const activeStaffRecord = state.staff.find(
       (s) => s.active && s.email.toLowerCase() === cleanEmail
     );
+    const prevRole = user.role;
+    const prevTenantId = user.tenantId;
     user.role = SUPER_ADMIN_EMAILS.has(cleanEmail)
       ? 'super_admin'
       : activeStaffRecord
@@ -718,7 +720,9 @@ export function createApiApp() {
         ? null
         : activeStaffRecord?.tenantId ?? user.tenantId;
 
-    await dbEngine.commit();
+    if (user.role !== prevRole || user.tenantId !== prevTenantId) {
+      await dbEngine.commit();
+    }
     const token = signToken({
       userId: user.id,
       email: user.email,
