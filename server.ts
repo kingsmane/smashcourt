@@ -18,6 +18,11 @@ import {
   isGeminiConfigured,
   type ChatHistoryItem,
 } from './src/server/publicAiChat.ts';
+import {
+  getEmailMode,
+  notifySuperAdminNewRegistration,
+  sendSuperAdminTestEmail,
+} from './src/server/emailNotifier.ts';
 import type {
   Booking,
   BookingStatus,
@@ -347,6 +352,7 @@ export function createApiApp() {
       pgLive: Boolean(MAYAR_API_KEY || XENDIT_SECRET_KEY),
       pgProvider: MAYAR_API_KEY ? 'mayar_live' : XENDIT_SECRET_KEY ? 'xendit_live' : 'mayar_simulation',
       aiMode: isGeminiConfigured() ? 'gemini_live' : 'local_assistant',
+      emailNotificationMode: getEmailMode(),
       strictRbac: REQUIRE_STRICT_RBAC,
       timestamp: new Date().toISOString(),
     });
@@ -501,6 +507,7 @@ export function createApiApp() {
           user?.tenantId ??
           (typeof tenantId === 'string' ? tenantId : 't-senayan');
 
+    const isNewGoogleUser = !user;
     if (!user) {
       user = {
         id: generateId('p'),
@@ -534,6 +541,16 @@ export function createApiApp() {
     }
 
     await dbEngine.commit();
+    if (isNewGoogleUser) {
+      await notifySuperAdminNewRegistration({
+        registrationType: 'user_google',
+        name: user.name,
+        email: user.email,
+        phoneWa: user.phoneWa || null,
+        role: user.role,
+        registeredAtIso: user.createdAt,
+      });
+    }
     const token = signToken({
       userId: user.id,
       email: user.email,
@@ -630,6 +647,14 @@ export function createApiApp() {
     }
 
     await dbEngine.commit();
+    await notifySuperAdminNewRegistration({
+      registrationType: 'user_email',
+      name: user.name,
+      email: user.email,
+      phoneWa: user.phoneWa || null,
+      role: user.role,
+      registeredAtIso: user.createdAt,
+    });
     const token = signToken({
       userId: user.id,
       email: user.email,
@@ -2608,6 +2633,21 @@ export function createApiApp() {
     res.json({ paymentSettings: ps });
   });
 
+  // Super Admin: Test email notification configuration
+  app.post(
+    '/api/super-admin/test-email',
+    requireAuth,
+    requireRoles(['super_admin']),
+    async (_req: AuthedRequest, res: Response) => {
+      const result = await sendSuperAdminTestEmail();
+      if (!result.sent) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
   // Request Payout (Tarik Saldo Sub-Account QRIS Dinamis)
   app.post('/api/tenants/:tenantId/payouts', requireTenantRole(['owner', 'super_admin']), async (req: Request, res: Response) => {
     const state = dbEngine.getState();
@@ -3313,6 +3353,18 @@ export function createApiApp() {
     );
 
     await dbEngine.commit();
+    await notifySuperAdminNewRegistration({
+      registrationType: 'gor_owner',
+      name: ownerUser.name,
+      email: cleanOwnerEmail,
+      phoneWa: tenant.whatsappNumber,
+      role: 'owner',
+      gorName: tenant.name,
+      gorCity: tenant.city,
+      gorSlug: tenant.slug,
+      planId: validPlan,
+      registeredAtIso: ownerUser.createdAt,
+    });
     const ownerToken = signToken({
       userId: ownerUser.id,
       email: ownerUser.email,
@@ -4248,6 +4300,21 @@ export function createApiApp() {
     await dbEngine.commit();
     res.json({ paymentSettings: ps });
   });
+
+  // Super Admin: Test email notification configuration
+  app.post(
+    '/api/super-admin/test-email',
+    requireAuth,
+    requireRoles(['super_admin']),
+    async (_req: AuthedRequest, res: Response) => {
+      const result = await sendSuperAdminTestEmail();
+      if (!result.sent) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
 
   return app;
 }
